@@ -640,8 +640,8 @@ public class OBFReader extends FormatReader {
       case 0x20: return 32;
       case 0x40: return 32;
       case 0x80: return 64;
-      case 0x40000040: return 64;
-      case 0x40000080: return 128;
+      case 0x40000040: return 32;
+      case 0x40000080: return 64;
       default: throw new FormatException("Unsupported data type " + type);
     }
   }
