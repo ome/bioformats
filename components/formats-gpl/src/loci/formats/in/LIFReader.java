@@ -1375,6 +1375,7 @@ public class LIFReader extends FormatReader {
     for (int definition=0; definition<definitions.getLength(); definition++) {
       Element definitionNode = (Element) definitions.item(definition);
       String parentName = definitionNode.getParentNode().getNodeName();
+      boolean isAttachmentRoot = parentName.equals("Attachment");
       boolean isMaster = parentName.endsWith("Master");
       NodeList detectors = getNodes(definitionNode, "Detector");
       if (detectors == null) return;
@@ -1382,7 +1383,7 @@ public class LIFReader extends FormatReader {
       for (int d=0; d<detectors.getLength(); d++) {
         Element detector = (Element) detectors.item(d);
         NodeList multibands = null;
-        if (!isMaster) {
+        if (!isMaster && !isAttachmentRoot) {
           multibands = getNodes(definitionNode, "MultiBand");
         }
 
@@ -1447,7 +1448,7 @@ public class LIFReader extends FormatReader {
           }
 
           
-          if (!isMaster) {
+          if (!isMaster && !isAttachmentRoot) {
             if (channel < nextChannel) {
               nextChannel = 0;
             }
@@ -1471,7 +1472,7 @@ public class LIFReader extends FormatReader {
         }
       }
       //Store values to check if actually it is active.
-      if (!isMaster) {
+      if (!isMaster && !isAttachmentRoot) {
         laserActive[image].add(count < detectors.getLength());
       }
     }
