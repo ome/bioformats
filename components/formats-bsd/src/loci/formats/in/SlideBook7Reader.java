@@ -184,130 +184,87 @@ public class SlideBook7Reader  extends FormatReader {
         }
 
         public String ConvertToString(String inValue,Boolean inReplaceSpecialChars) {
-            String val = "";
-            if(SlideBook7Reader.IsAsciiEncoding())
-            {
-                if(inReplaceSpecialChars)
-                    val = RestoreSpecialCharacters(inValue);
-                else
-                    val = inValue;
-                return val;
+          if (SlideBook7Reader.IsAsciiEncoding()) {
+            if (inReplaceSpecialChars) {
+              return RestoreSpecialCharacters(inValue);
             }
-            else if (SlideBook7Reader.IsBase64Encoding())
-            {
-                SlideBook7Reader.LOGGER.debug("ConvertToString:input  inValue: {}", inValue );
-                //val = decodeBase64ToString(inValue);
-                val = inValue;
-                SlideBook7Reader.LOGGER.debug("ConvertToString: output  val: {}", val );
-            }
-            return val;
+            return inValue;
+          }
+          else if (SlideBook7Reader.IsBase64Encoding()) {
+            SlideBook7Reader.LOGGER.debug("ConvertToString:input  inValue: {}", inValue);
+            //val = decodeBase64ToString(inValue);
+            return inValue;
+          }
+          throw new IllegalArgumentException("Invalid Encoding: "+SlideBook7Reader.Encoding);
         }
 
 
         public Integer ConvertToInteger(String inValue) {
-            
-            SlideBook7Reader.LOGGER.debug("ConvertToInteger: inValue: {} , Encoding: {}" , inValue , SlideBook7Reader.Encoding);
-            if(SlideBook7Reader.IsAsciiEncoding())
-            {
-                SlideBook7Reader.LOGGER.debug("ConvertToInteger: output  val: {}", Integer.valueOf(inValue) );
-                return Integer.valueOf(inValue);
-            }
-            else if (SlideBook7Reader.IsBase64Encoding())
-            {
-                Integer val = decodeBase64ToInteger(inValue,true);
-                SlideBook7Reader.LOGGER.debug("ConvertToInteger: output  val: {}", val );
-                return val;
-            }
-            else
-            {
-                throw new IllegalArgumentException("Invalid Encoding: "+SlideBook7Reader.Encoding);
-            }
+          SlideBook7Reader.LOGGER.debug("ConvertToInteger: inValue: {} , Encoding: {}" , inValue , SlideBook7Reader.Encoding);
+          if (SlideBook7Reader.IsAsciiEncoding()) {
+            Integer output = Integer.valueOf(inValue);
+            SlideBook7Reader.LOGGER.debug("ConvertToInteger: output  val: {}", output);
+            return output;
+          }
+          else if (SlideBook7Reader.IsBase64Encoding()) {
+            Integer val = decodeBase64ToInteger(inValue, true);
+            SlideBook7Reader.LOGGER.debug("ConvertToInteger: output  val: {}", val);
+            return val;
+          }
+          throw new IllegalArgumentException("Invalid Encoding: " + SlideBook7Reader.Encoding);
         }
 
         public Long ConvertToLong(String inValue) {
-            if(SlideBook7Reader.IsAsciiEncoding())
-            {
-                return Long.valueOf(inValue);
-            }
-            else if (SlideBook7Reader.IsBase64Encoding())
-            {
-                Long val = decodeBase64ToInt64(inValue);
-                return val;
-            }
-            else
-            {
-                return 0L;
-            }
+          if (SlideBook7Reader.IsAsciiEncoding()) {
+            return Long.valueOf(inValue);
+          }
+          else if (SlideBook7Reader.IsBase64Encoding()) {
+            return decodeBase64ToInt64(inValue);
+          }
+          return 0L;
         }
 
         public Boolean ConvertToBoolean(String inValue) {
-            if(SlideBook7Reader.IsAsciiEncoding())
-            {
-                if(inValue.equals("true"))
-                    return true;
-                else
-                    return false;
-            }
-            else if (SlideBook7Reader.IsBase64Encoding())
-            {
-                long val = decodeBase64ToInteger(inValue,true);
-                if(val == 0)
-                    return false;
-                else
-                    return true;
-            }
-            else
-            {
-                return false;
-            }
+          if (SlideBook7Reader.IsAsciiEncoding()) {
+            return inValue.equals("true");
+          }
+          else if (SlideBook7Reader.IsBase64Encoding()) {
+            long val = decodeBase64ToInteger(inValue, true);
+            return val != 0;
+          }
+          return false;
         }
 
-
         public Double ConvertToDouble(String inValue) {
-            if(SlideBook7Reader.IsAsciiEncoding())
-            {
-                return Double.valueOf(inValue);
-            }
-            else if (SlideBook7Reader.IsBase64Encoding())
-            {
-                Double val = decodeBase64ToDouble(inValue);
-                return val;
-            }
-            else
-            {
-                return 0.0;
-            }
+          if (SlideBook7Reader.IsAsciiEncoding()) {
+            return Double.valueOf(inValue);
+          }
+          else if (SlideBook7Reader.IsBase64Encoding()) {
+            return decodeBase64ToDouble(inValue);
+          }
+          return 0.0;
         }
 
         public Float ConvertToFloat(String inValue) {
-            if(SlideBook7Reader.IsAsciiEncoding())
-            {
-                return Float.valueOf(inValue);
-            }
-            else if (SlideBook7Reader.IsBase64Encoding())
-            {
-                Float val = decodeBase64ToFloat(inValue);
-                return val;
-            }
-            else
-            {
-                return 0.0f;
-            }
+          if (SlideBook7Reader.IsAsciiEncoding()) {
+            return Float.valueOf(inValue);
+          }
+          else if (SlideBook7Reader.IsBase64Encoding()) {
+            return decodeBase64ToFloat(inValue);
+          }
+          return 0.0f;
         }
 
-
-
-
         public byte[] decodeBase64ToBytes(String s) {
-            if (s == null) {
-                throw new IllegalArgumentException("Input is null");
-            }
-            return Base64.getDecoder().decode(s.trim());
+          if (s == null) {
+            throw new IllegalArgumentException("Input is null");
+          }
+          return Base64.getDecoder().decode(s.trim());
         }
 
         public String decodeBase64ToString(String s) {
-            byte[] data = decodeBase64ToBytes(s);
-            return new String(data, StandardCharsets.UTF_8);
+          byte[] data = decodeBase64ToBytes(s);
+          return new String(data, StandardCharsets.UTF_8);
         }
 
         public int decodeBase64ToInteger(String s, boolean signed) {
