@@ -91,17 +91,6 @@ public class SlideBook7Reader  extends FormatReader {
         LoggerFactory.getLogger(SlideBook7Reader.class);
     public static final String ENCODING_ASCII = "ascii";
     public static final String ENCODING_BASE64 = "base64";
-    public static String Encoding = ENCODING_ASCII ;
-
-    public static Boolean IsAsciiEncoding()
-    {
-        return SlideBook7Reader.ENCODING_ASCII.equals(SlideBook7Reader.Encoding);
-    }
-
-    public static Boolean IsBase64Encoding()
-    {
-        return SlideBook7Reader.ENCODING_BASE64.equals(SlideBook7Reader.Encoding);
-    }
 
     public static Boolean Exists(String inPath)
     {
@@ -148,11 +137,19 @@ public class SlideBook7Reader  extends FormatReader {
     }
 
     class ClassDecoder {
+        public String encoding = SlideBook7Reader.ENCODING_ASCII;
+
+        public Boolean isAsciiEncoding() {
+          return SlideBook7Reader.ENCODING_ASCII.equals(encoding);
+        }
+
+        public Boolean isBase64Encoding() {
+          return SlideBook7Reader.ENCODING_BASE64.equals(encoding);
+        }
 
         public void DetectYamlEncoding(String inPath) throws IOException {
-
-            SlideBook7Reader.Encoding = SlideBook7Reader.ENCODING_ASCII;
-            if(!SlideBook7Reader.Exists(inPath)) return;
+            encoding = SlideBook7Reader.ENCODING_ASCII;
+            if (!SlideBook7Reader.Exists(inPath)) return;
 
             try (BufferedReader f = new BufferedReader(new FileReader(inPath))) {
                 String line;
@@ -170,65 +167,64 @@ public class SlideBook7Reader  extends FormatReader {
                         SlideBook7Reader.LOGGER.debug("DetectYamlEncoding: value is: {}", value);
 
                         if (value.equals(SlideBook7Reader.ENCODING_BASE64) || value.equals(SlideBook7Reader.ENCODING_ASCII)) {
-                            SlideBook7Reader.Encoding = value;
+                            encoding = value;
                             return;
                         }
 
                         throw new IllegalArgumentException("Unknown Encoding value: " + value);
                     }
 
-                    SlideBook7Reader.Encoding = SlideBook7Reader.ENCODING_ASCII;
+                    encoding = SlideBook7Reader.ENCODING_ASCII;
                     return;
                 }
             }
         }
 
         public String ConvertToString(String inValue,Boolean inReplaceSpecialChars) {
-          if (SlideBook7Reader.IsAsciiEncoding()) {
+          if (isAsciiEncoding()) {
             if (inReplaceSpecialChars) {
               return RestoreSpecialCharacters(inValue);
             }
             return inValue;
           }
-          else if (SlideBook7Reader.IsBase64Encoding()) {
+          else if (isBase64Encoding()) {
             SlideBook7Reader.LOGGER.debug("ConvertToString:input  inValue: {}", inValue);
             //val = decodeBase64ToString(inValue);
             return inValue;
           }
-          throw new IllegalArgumentException("Invalid Encoding: "+SlideBook7Reader.Encoding);
+          throw new IllegalArgumentException("Invalid Encoding: " + encoding);
         }
 
-
         public Integer ConvertToInteger(String inValue) {
-          SlideBook7Reader.LOGGER.debug("ConvertToInteger: inValue: {} , Encoding: {}" , inValue , SlideBook7Reader.Encoding);
-          if (SlideBook7Reader.IsAsciiEncoding()) {
+          SlideBook7Reader.LOGGER.debug("ConvertToInteger: inValue: {} , Encoding: {}", inValue, encoding);
+          if (isAsciiEncoding()) {
             Integer output = Integer.valueOf(inValue);
             SlideBook7Reader.LOGGER.debug("ConvertToInteger: output  val: {}", output);
             return output;
           }
-          else if (SlideBook7Reader.IsBase64Encoding()) {
+          else if (isBase64Encoding()) {
             Integer val = decodeBase64ToInteger(inValue, true);
             SlideBook7Reader.LOGGER.debug("ConvertToInteger: output  val: {}", val);
             return val;
           }
-          throw new IllegalArgumentException("Invalid Encoding: " + SlideBook7Reader.Encoding);
+          throw new IllegalArgumentException("Invalid Encoding: " + encoding);
         }
 
         public Long ConvertToLong(String inValue) {
-          if (SlideBook7Reader.IsAsciiEncoding()) {
+          if (isAsciiEncoding()) {
             return Long.valueOf(inValue);
           }
-          else if (SlideBook7Reader.IsBase64Encoding()) {
+          else if (isBase64Encoding()) {
             return decodeBase64ToInt64(inValue);
           }
           return 0L;
         }
 
         public Boolean ConvertToBoolean(String inValue) {
-          if (SlideBook7Reader.IsAsciiEncoding()) {
+          if (isAsciiEncoding()) {
             return inValue.equals("true");
           }
-          else if (SlideBook7Reader.IsBase64Encoding()) {
+          else if (isBase64Encoding()) {
             long val = decodeBase64ToInteger(inValue, true);
             return val != 0;
           }
@@ -236,20 +232,20 @@ public class SlideBook7Reader  extends FormatReader {
         }
 
         public Double ConvertToDouble(String inValue) {
-          if (SlideBook7Reader.IsAsciiEncoding()) {
+          if (isAsciiEncoding()) {
             return Double.valueOf(inValue);
           }
-          else if (SlideBook7Reader.IsBase64Encoding()) {
+          else if (isBase64Encoding()) {
             return decodeBase64ToDouble(inValue);
           }
           return 0.0;
         }
 
         public Float ConvertToFloat(String inValue) {
-          if (SlideBook7Reader.IsAsciiEncoding()) {
+          if (isAsciiEncoding()) {
             return Float.valueOf(inValue);
           }
-          else if (SlideBook7Reader.IsBase64Encoding()) {
+          else if (isBase64Encoding()) {
             return decodeBase64ToFloat(inValue);
           }
           return 0.0f;
@@ -630,7 +626,7 @@ public class SlideBook7Reader  extends FormatReader {
             String theKey;
             String theValue;
             SlideBook7Reader.LOGGER.debug("GetStringValue: inStartIndex: {} , inKeyname: {} ", inStartIndex, inKeyname);
-            SlideBook7Reader.LOGGER.debug("GetStringValue: SlideBook7Reader.Encoding: {}", SlideBook7Reader.Encoding);
+            SlideBook7Reader.LOGGER.debug("GetStringValue: Encoding: {}", encoding);
 
             List<NodeTuple> theValueClassList = inNode.getValue();
             SlideBook7Reader.LOGGER.debug("GetStringValue: theValueClassList.size(): {}", theValueClassList.size());
@@ -645,7 +641,7 @@ public class SlideBook7Reader  extends FormatReader {
                 theValue = theValueNode.getValue();
                 if(theKey.equals(inKeyname))
                 {
-                    if(inRestoreSpecialValues && SlideBook7Reader.IsAsciiEncoding()) theValue = RestoreSpecialCharacters(theValue);
+                    if(inRestoreSpecialValues && isAsciiEncoding()) theValue = RestoreSpecialCharacters(theValue);
                     SlideBook7Reader.LOGGER.debug("GetStringValue: theValue: {}", theValue);
                     return new StrIntPair(theValue,theNodeIndex+1);
                 }
@@ -1192,9 +1188,23 @@ public class SlideBook7Reader  extends FormatReader {
             return true;
         }
 
+        public boolean resetEncoding(String thePath, String type) {
+          encoding = SlideBook7Reader.ENCODING_ASCII;
+          // check Encoding type
+          try
+          {
+              DetectYamlEncoding(thePath);
+          }
+          catch (Exception e) {
+              SlideBook7Reader.LOGGER.debug(type + ": Exception loading error", e);
+              return false;
+          }
+          return true;
+        }
+
         public Boolean LoadImageRecord()
         {
-            SlideBook7Reader.Encoding = SlideBook7Reader.ENCODING_ASCII;
+            encoding = SlideBook7Reader.ENCODING_ASCII;
 
             try (InputStream inputStream = new FileInputStream(mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kImageRecordFilename); 
                 Reader inputStreamReader = new InputStreamReader(inputStream);) {
@@ -1311,16 +1321,10 @@ public class SlideBook7Reader  extends FormatReader {
 
         public Boolean LoadChannelRecord() 
         {
-            SlideBook7Reader.Encoding = SlideBook7Reader.ENCODING_ASCII;
             String thePath = mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kChannelRecordFilename;
-            // check Encoding type
-            try
-            {
-                DetectYamlEncoding(thePath);
-            }
-            catch (Exception e) {
-                SlideBook7Reader.LOGGER.debug("LoadChannelRecord: Exception loading error", e);
-                return false;
+            boolean loaded = resetEncoding(thePath, "LoadChannelRecord");
+            if (!loaded) {
+              return false;
             }
 
             try (InputStream inputStream = new FileInputStream(thePath);
@@ -1406,17 +1410,10 @@ public class SlideBook7Reader  extends FormatReader {
 
         public Boolean LoadMask()
         {
-            SlideBook7Reader.Encoding = SlideBook7Reader.ENCODING_ASCII;
             String thePath = mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kMaskRecordFilename;
-
-            // check Encoding type
-            try
-            {
-                DetectYamlEncoding(thePath);
-            }
-            catch (Exception e) {
-                SlideBook7Reader.LOGGER.debug("LoadMask: Exception loading error", e);
-                return false;
+            boolean loaded = resetEncoding(thePath, "LoadMask");
+            if (!loaded) {
+              return false;
             }
 
             try (InputStream inputStream = new FileInputStream(thePath);
@@ -1487,20 +1484,14 @@ public class SlideBook7Reader  extends FormatReader {
 
         public Boolean LoadAnnotations()
         {
-            SlideBook7Reader.Encoding = SlideBook7Reader.ENCODING_ASCII;
             String thePath = mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kAnnotationRecordFilename;
 
             // so we will not abort when SlideBook outputted .bin files, just a few RC's
             if(!SlideBook7Reader.Exists(thePath)) return true;
 
-            // check Encoding type
-            try
-            {
-                DetectYamlEncoding(thePath);
-            }
-            catch (Exception e) {
-                SlideBook7Reader.LOGGER.debug("LoadAnnotations: Exception loading error", e);
-                return false;
+            boolean loaded = resetEncoding(thePath, "LoadAnnotations");
+            if (!loaded) {
+              return false;
             }
 
             try (InputStream inputStream = new FileInputStream(thePath); Reader inputStreamReader = new InputStreamReader(inputStream);)
@@ -1574,17 +1565,11 @@ public class SlideBook7Reader  extends FormatReader {
 
         public Boolean LoadElapsedTimes()
         {
-            SlideBook7Reader.Encoding = SlideBook7Reader.ENCODING_ASCII;
             String thePath = mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kElapsedTimesFilename;
 
-            // check Encoding type
-            try
-            {
-                DetectYamlEncoding(thePath);
-            }
-            catch (Exception e) {
-                SlideBook7Reader.LOGGER.debug("LoadElapsedTimes: Exception loading error", e);
-                return false;
+            boolean loaded = resetEncoding(thePath, "LoadElapsedTimes");
+            if (!loaded) {
+              return false;
             }
 
             try (InputStream inputStream = new FileInputStream(thePath);
@@ -1609,17 +1594,10 @@ public class SlideBook7Reader  extends FormatReader {
 
         public Boolean LoadSAPositions()
         {
-            SlideBook7Reader.Encoding = SlideBook7Reader.ENCODING_ASCII;
             String thePath = mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kSAPositionDataFilename;
-
-            // check Encoding type
-            try
-            {
-                DetectYamlEncoding(thePath);
-            }
-            catch (Exception e) {
-                SlideBook7Reader.LOGGER.debug("LoadSAPositions: Exception loading error", e);
-                return false;
+            boolean loaded = resetEncoding(thePath, "LoadSAPositions");
+            if (!loaded) {
+              return false;
             }
 
             try (InputStream inputStream = new FileInputStream(thePath);
@@ -1655,19 +1633,11 @@ public class SlideBook7Reader  extends FormatReader {
 
         public Boolean LoadStagePosition()
         {
-            SlideBook7Reader.Encoding = SlideBook7Reader.ENCODING_ASCII;
             String thePath = mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kStagePositionDataFilename;
-
-            // check Encoding type
-            try
-            {
-                DetectYamlEncoding(thePath);
+            boolean loaded = resetEncoding(thePath, "LoadStagePosition");
+            if (!loaded) {
+              return false;
             }
-            catch (Exception e) {
-                SlideBook7Reader.LOGGER.debug("LoadStagePosition: Exception loading error", e);
-                return false;
-            }
-
 
             try (InputStream inputStream = new FileInputStream(thePath);
                 Reader inputStreamReader = new InputStreamReader(inputStream);) {
@@ -1705,17 +1675,10 @@ public class SlideBook7Reader  extends FormatReader {
         }
         public Boolean LoadAuxData()
         {
-            SlideBook7Reader.Encoding = SlideBook7Reader.ENCODING_ASCII;
             String thePath = mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kAuxDataFilename;
-
-            // check Encoding type
-            try
-            {
-                DetectYamlEncoding(thePath);
-            }
-            catch (Exception e) {
-                SlideBook7Reader.LOGGER.debug("LoadAuxData: Exception loading error", e);
-                return false;
+            boolean loaded = resetEncoding(thePath, "LoadAuxData");
+            if (!loaded) {
+              return false;
             }
 
             try (InputStream inputStream = new FileInputStream(thePath);
