@@ -2174,6 +2174,14 @@ public class FormatReaderTest {
             continue;
           }
 
+          if (reader.getFormat().startsWith("SlideBook") &&
+            !(base[i].toLowerCase().endsWith("sld") ||
+            base[i].toLowerCase().endsWith("sldyz")))
+          {
+            r.close();
+            continue;
+          }
+
           r.setId(base[i]);
 
           String[] comp = r.getUsedFiles();
@@ -2707,6 +2715,14 @@ public class FormatReaderTest {
           // Cellomics datasets cannot be reliably detected with .mdb file
           if (used[i].toLowerCase().endsWith(".mdb") &&
             r instanceof CellomicsReader)
+          {
+            continue;
+          }
+
+          // SlideBook 7 data only detected from .sldy/.sldyz
+          if (r instanceof SlideBook7Reader &&
+            !used[i].toLowerCase().endsWith(".sldy") &&
+            !used[i].toLowerCase().endsWith(".sldyz"))
           {
             continue;
           }
