@@ -472,9 +472,7 @@ public class SlideBook7Reader  extends FormatReader {
                             try {
                                 Integer theVal = ConvertToInteger(theAttrValue);
                                 theField.set(this,theVal);
-                            } catch (IllegalArgumentException ex) {
-                                SlideBook7Reader.LOGGER.warn("{}: {}", ClassDecoder.class.getName(), ex.getMessage());
-                            } catch (IllegalAccessException ex) {
+                            } catch (IllegalArgumentException|IllegalAccessException ex) {
                                 SlideBook7Reader.LOGGER.warn("{}: {}", ClassDecoder.class.getName(), ex.getMessage());
                             }
                         }
@@ -483,9 +481,7 @@ public class SlideBook7Reader  extends FormatReader {
                             try {
                                 Double theVal = ConvertToDouble(theAttrValue);
                                 theField.set(this,theVal);
-                            } catch (IllegalArgumentException ex) {
-                                SlideBook7Reader.LOGGER.warn("{}: {}", ClassDecoder.class.getName(), ex.getMessage());
-                            } catch (IllegalAccessException ex) {
+                            } catch (IllegalArgumentException|IllegalAccessException ex) {
                                 SlideBook7Reader.LOGGER.warn("{}: {}", ClassDecoder.class.getName(), ex.getMessage());
                             }
                         }
@@ -494,9 +490,7 @@ public class SlideBook7Reader  extends FormatReader {
                             try {
                                 Float theVal = ConvertToFloat(theAttrValue);
                                 theField.set(this,theVal);
-                            } catch (IllegalArgumentException ex) {
-                                SlideBook7Reader.LOGGER.warn("{}: {}", ClassDecoder.class.getName(), ex.getMessage());
-                            } catch (IllegalAccessException ex) {
+                            } catch (IllegalArgumentException|IllegalAccessException ex) {
                                 SlideBook7Reader.LOGGER.warn("{}: {}", ClassDecoder.class.getName(), ex.getMessage());
                             }
                         }
@@ -505,9 +499,7 @@ public class SlideBook7Reader  extends FormatReader {
                             try {
                                 Boolean theVal = ConvertToBoolean(theAttrValue);
                                 theField.set(this,theVal);
-                            } catch (IllegalArgumentException ex) {
-                                SlideBook7Reader.LOGGER.warn("{}: {}", ClassDecoder.class.getName(), ex.getMessage());
-                            } catch (IllegalAccessException ex) {
+                            } catch (IllegalArgumentException|IllegalAccessException ex) {
                                 SlideBook7Reader.LOGGER.warn("{}: {}", ClassDecoder.class.getName(), ex.getMessage());
                             }
                         }
@@ -516,9 +508,7 @@ public class SlideBook7Reader  extends FormatReader {
                             String theValue = ConvertToString(theAttrValue,true);
                             try {
                                 theField.set(this,theValue);
-                            } catch (IllegalArgumentException ex) {
-                                SlideBook7Reader.LOGGER.warn("{}: {}", ClassDecoder.class.getName(), ex.getMessage());
-                            } catch (IllegalAccessException ex) {
+                            } catch (IllegalArgumentException|IllegalAccessException ex) {
                                 SlideBook7Reader.LOGGER.warn("{}: {}", ClassDecoder.class.getName(), ex.getMessage());
                             }
                         }
@@ -553,9 +543,7 @@ public class SlideBook7Reader  extends FormatReader {
                                     theArray[theListNode-1] = ConvertToInteger(theAttrValue);
                                 }
                                 theField.set(this,theArray);
-                            } catch (IllegalArgumentException ex) {
-                                SlideBook7Reader.LOGGER.warn("{}: {}", ClassDecoder.class.getName(), ex.getMessage());
-                            } catch (IllegalAccessException ex) {
+                            } catch (IllegalArgumentException|IllegalAccessException ex) {
                                 SlideBook7Reader.LOGGER.warn("{}: {}", ClassDecoder.class.getName(), ex.getMessage());
                             }
 
@@ -583,9 +571,7 @@ public class SlideBook7Reader  extends FormatReader {
                                     theArray[theListNode-1] = ConvertToLong(theAttrValue);
                                 }
                                 theField.set(this,theArray);
-                            } catch (IllegalArgumentException ex) {
-                                SlideBook7Reader.LOGGER.warn("{}: {}", ClassDecoder.class.getName(), ex.getMessage());
-                            } catch (IllegalAccessException ex) {
+                            } catch (IllegalArgumentException|IllegalAccessException ex) {
                                 SlideBook7Reader.LOGGER.warn("{}: {}", ClassDecoder.class.getName(), ex.getMessage());
                             }
 
@@ -611,9 +597,7 @@ public class SlideBook7Reader  extends FormatReader {
                                     theArray[theListNode-1] = ConvertToFloat(theAttrValue);
                                 }
                                 theField.set(this,theArray);
-                            } catch (IllegalArgumentException ex) {
-                                SlideBook7Reader.LOGGER.warn("{}: {}", ClassDecoder.class.getName(), ex.getMessage());
-                            } catch (IllegalAccessException ex) {
+                            } catch (IllegalArgumentException|IllegalAccessException ex) {
                                 SlideBook7Reader.LOGGER.warn("{}: {}", ClassDecoder.class.getName(), ex.getMessage());
                             }
 
@@ -1630,11 +1614,8 @@ public class SlideBook7Reader  extends FormatReader {
 
                 }
 
-            } catch (FileNotFoundException e) {
-                SlideBook7Reader.LOGGER.debug("LoadAnnotations: FileNotFoundException loading error", e);
-                return false;
             } catch (Exception e) {
-                SlideBook7Reader.LOGGER.debug("LoadAnnotations: Exception loading error", e);
+                SlideBook7Reader.LOGGER.debug("LoadAnnotations: " + e.getClass().getName() + " loading error", e);
                 return false;
             }
 
