@@ -3253,12 +3253,31 @@ public class SlideBook7Reader  extends FormatReader {
     mDataLoader = null;
   }
 
+    private static void addLine(
+            MetadataStore store,
+            String lineID,
+            int roiIndex,
+            int shapeIndex,
+            Length strokeWidth,
+            double x1,
+            double y1,
+            double x2,
+            double y2)
+    {
+        store.setLineID(lineID, roiIndex, shapeIndex);
+
+        store.setLineX1(x1, roiIndex, shapeIndex);
+        store.setLineY1(y1, roiIndex, shapeIndex);
+        store.setLineX2(x2, roiIndex, shapeIndex);
+        store.setLineY2(y2, roiIndex, shapeIndex);
+
+        store.setLineStrokeWidth(strokeWidth, roiIndex, shapeIndex);
+    }
 
     protected int addAnnotation(MetadataStore store, CAnnotation70 inAnn, int inCapture, int inRegionIndex, int inRoiManagerRoiIndex)
     {
         if(inAnn.mGraphicType70 == 4) return inRoiManagerRoiIndex;  //EGraphicType.ePoint
         if(inAnn.mGraphicType70 == 5) return inRoiManagerRoiIndex;  //EGraphicType.ePoint
-        if(inAnn.mGraphicType70 == 6) return inRoiManagerRoiIndex;  //EGraphicType.ePoint
         if(inAnn.mGraphicType70 == 7) return inRoiManagerRoiIndex;  //EGraphicType.ePoint
 
         String roiID = MetadataTools.createLSID("ROI", inRoiManagerRoiIndex);
@@ -3317,6 +3336,165 @@ public class SlideBook7Reader  extends FormatReader {
                 if (j < numVertex - 1) p.append(" ");
             }
             store.setPolygonPoints(p.toString(), inRoiManagerRoiIndex, 0);
+        }
+        else if(inAnn.mGraphicType70 == 6) // EGraphicType.eCrossHair
+        {
+            CSBPoint <Integer> thePoint1 = inAnn.mVertexes.get(0);
+            double centerX = thePoint1.mX;
+            double centerY =  thePoint1.mY;
+
+            double dashSize = 6.0;
+            double halfHoleSize = 3.0;
+
+            Length onePixel = new Length(1.0, UNITS.PIXEL);
+
+            int shapeIndex = 0;
+
+            // ============================================================
+            // LEFT ARM
+            // ============================================================
+
+            double leftInnerLineX = centerX - halfHoleSize - 1.0;
+            double leftOuterX     = leftInnerLineX - dashSize;
+
+            // Upper parallel line
+            addLine(
+                store, shapeID + ":LeftUpper",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                leftInnerLineX, centerY - 1.0,
+                leftOuterX,     centerY - 1.0);
+
+            // Lower parallel line
+            addLine(
+                store, shapeID + ":LeftLower",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                leftInnerLineX, centerY + 1.0,
+                leftOuterX,     centerY + 1.0);
+
+            // Inner endpoint pixel
+            addLine(
+                store, shapeID + ":LeftInnerDot",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                centerX - halfHoleSize - 0.5, centerY,
+                centerX - halfHoleSize + 0.5, centerY);
+
+            // Outer endpoint pixel
+            addLine(
+                store, shapeID + ":LeftOuterDot",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                leftOuterX - 0.5, centerY,
+                leftOuterX + 0.5, centerY);
+
+
+            // ============================================================
+            // TOP ARM
+            // ============================================================
+
+            double topInnerLineY = centerY - halfHoleSize - 1.0;
+            double topOuterY     = topInnerLineY - dashSize;
+
+            // Left parallel line
+            addLine(
+                store, shapeID + ":TopLeft",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                centerX - 1.0, topInnerLineY,
+                centerX - 1.0, topOuterY);
+
+            // Right parallel line
+            addLine(
+                store, shapeID + ":TopRight",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                centerX + 1.0, topInnerLineY,
+                centerX + 1.0, topOuterY);
+
+            // Inner endpoint pixel
+            addLine(
+                store, shapeID + ":TopInnerDot",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                centerX, centerY - halfHoleSize - 0.5,
+                centerX, centerY - halfHoleSize + 0.5);
+
+            // Outer endpoint pixel
+            addLine(
+                store, shapeID + ":TopOuterDot",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                centerX, topOuterY - 0.5,
+                centerX, topOuterY + 0.5);
+
+
+            // ============================================================
+            // RIGHT ARM
+            // ============================================================
+
+            double rightInnerLineX = centerX + halfHoleSize ;
+            double rightOuterX     = rightInnerLineX + dashSize;
+
+            // Upper parallel line
+            addLine(
+                store, shapeID + ":RightUpper",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                rightInnerLineX, centerY - 1.0,
+                rightOuterX,     centerY - 1.0);
+
+            // Lower parallel line
+            addLine(
+                store, shapeID + ":RightLower",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                rightInnerLineX, centerY + 1.0,
+                rightOuterX,     centerY + 1.0);
+
+            // Inner endpoint pixel
+            addLine(
+                store, shapeID + ":RightInnerDot",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                centerX + halfHoleSize - 0.5, centerY,
+                centerX + halfHoleSize + 0.5, centerY);
+
+            // RIGHT outer endpoint pixel — extend to the right
+            addLine(
+                store, shapeID + ":RightOuterDot",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                rightOuterX,       centerY,
+                rightOuterX + 1.0, centerY);
+
+            // ============================================================
+            // BOTTOM ARM
+            // ============================================================
+
+            double bottomInnerLineY = centerY + halfHoleSize ;
+            double bottomOuterY     = bottomInnerLineY + dashSize;
+
+            // Left parallel line
+            addLine(
+                store, shapeID + ":BottomLeft",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                centerX - 1.0, bottomInnerLineY,
+                centerX - 1.0, bottomOuterY);
+
+            // Right parallel line
+            addLine(
+                store, shapeID + ":BottomRight",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                centerX + 1.0, bottomInnerLineY,
+                centerX + 1.0, bottomOuterY);
+
+            // Inner endpoint pixel
+            addLine(
+                store, shapeID + ":BottomInnerDot",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                centerX, centerY + halfHoleSize - 0.5,
+                centerX, centerY + halfHoleSize + 0.5);
+
+            // BOTTOM outer endpoint pixel — extend downward
+            addLine(
+                store, shapeID + ":BottomOuterDot",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                centerX, bottomOuterY,
+                centerX, bottomOuterY + 1.0);
+
+
+
+
         }
         else if(inAnn.mGraphicType70 == 8) //EGraphicType.eEllipse
         {
@@ -3438,7 +3616,7 @@ public class SlideBook7Reader  extends FormatReader {
                         for(int theCubeIndex=0; theCubeIndex < theAnno.mCubeAnnotationList.size(); theCubeIndex++)
                         {
                             CCubeAnnotation70 theCubeAnno = theAnno.mCubeAnnotationList.get(theCubeIndex);
-                            SlideBook7Reader.LOGGER.debug("about to add annotation for capture: {}, roiManagerRoiIndex: {}", capture, roiManagerRoiIndex);
+                            SlideBook7Reader.LOGGER.debug("about to add annotation for capture: {}, roiManagerRoiIndex: {} mGraphicType {}", capture, roiManagerRoiIndex,theCubeAnno.mAnn.mGraphicType70);
                             roiManagerRoiIndex = addAnnotation(store,theCubeAnno.mAnn,capture,theCubeAnno.mRegionIndex,roiManagerRoiIndex);
                         }
                     }
