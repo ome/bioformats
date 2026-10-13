@@ -87,7 +87,7 @@ import java.nio.file.Paths;
 
 public class SlideBook7Reader  extends FormatReader {
 
-    public static Logger LOGGER =
+    public static final Logger LOGGER =
         LoggerFactory.getLogger(SlideBook7Reader.class);
     public static final String ENCODING_ASCII = "ascii";
     public static final String ENCODING_BASE64 = "base64";
