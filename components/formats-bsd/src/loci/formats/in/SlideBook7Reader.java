@@ -92,15 +92,6 @@ public class SlideBook7Reader  extends FormatReader {
     public static final String ENCODING_ASCII = "ascii";
     public static final String ENCODING_BASE64 = "base64";
 
-    public static Boolean Exists(String inPath)
-    {
-        Path path = Paths.get(inPath);
-        if (!Files.exists(path) || !Files.isRegularFile(path)) {
-            return false;
-        }
-        return true;
-    }
-
     // type of ROI annotations supported
     enum EGraphicType {
           ePoint,
@@ -147,9 +138,15 @@ public class SlideBook7Reader  extends FormatReader {
           return SlideBook7Reader.ENCODING_BASE64.equals(encoding);
         }
 
+        public Boolean exists(String inPath)
+        {
+            Path path = Paths.get(inPath);
+            return Files.exists(path) && Files.isRegularFile(path);
+        }
+
         public void DetectYamlEncoding(String inPath) throws IOException {
             encoding = SlideBook7Reader.ENCODING_ASCII;
-            if (!SlideBook7Reader.Exists(inPath)) return;
+            if (!exists(inPath)) return;
 
             try (BufferedReader f = new BufferedReader(new FileReader(inPath))) {
                 String line;
@@ -1487,7 +1484,7 @@ public class SlideBook7Reader  extends FormatReader {
             String thePath = mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kAnnotationRecordFilename;
 
             // so we will not abort when SlideBook outputted .bin files, just a few RC's
-            if(!SlideBook7Reader.Exists(thePath)) return true;
+            if(!exists(thePath)) return true;
 
             boolean loaded = resetEncoding(thePath, "LoadAnnotations");
             if (!loaded) {
