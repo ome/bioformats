@@ -1239,6 +1239,16 @@ public class SlideBook7Reader  extends FormatReader {
             return -1;
         }
 
+        public MappingNode getMappingNode(String thePath, Reader inputStreamReader) {
+          // making sure that the yaml code limit is big enough for this file
+          File fil = new File(thePath);
+          long length = fil.length();
+          LoaderOptions loadingConfig = new LoaderOptions();
+          loadingConfig.setCodePointLimit((int) length + 10000);
+          Yaml yaml = new Yaml(loadingConfig);
+          return (MappingNode) yaml.compose(inputStreamReader);
+        }
+
         public Boolean CountImageDataFiles()
         {
             String [] theImageFileNames = mFile.GetListOfImageDataFiles(mImageTitle);
@@ -1315,13 +1325,7 @@ public class SlideBook7Reader  extends FormatReader {
 
             try (InputStream inputStream = new FileInputStream(thePath);
                 Reader inputStreamReader = new InputStreamReader(inputStream);) {
-                // making sure that the yaml code limit is big enough for this file
-                File fil = new File(thePath);
-                long length = fil.length();
-                LoaderOptions loadingConfig = new LoaderOptions();
-                loadingConfig.setCodePointLimit((int)length + 10000);
-                Yaml yaml = new Yaml(loadingConfig);
-                MappingNode theNode = (MappingNode)yaml.compose(inputStreamReader);
+                MappingNode theNode = getMappingNode(thePath, inputStreamReader);
                 int theLastIndex = 0;
                 StrIntPair thePair;
 
@@ -1417,13 +1421,7 @@ public class SlideBook7Reader  extends FormatReader {
 
             try (InputStream inputStream = new FileInputStream(thePath);
                 Reader inputStreamReader = new InputStreamReader(inputStream);) {
-                // making sure that the yaml code limit is big enough for this file
-                File fil = new File(thePath);
-                long length = fil.length();
-                LoaderOptions loadingConfig = new LoaderOptions();
-                loadingConfig.setCodePointLimit((int)length + 10000);
-                Yaml yaml = new Yaml(loadingConfig);
-                MappingNode theNode = (MappingNode)yaml.compose(inputStreamReader);
+                MappingNode theNode = getMappingNode(thePath, inputStreamReader);
                 int theLastIndex = 0;
                 List<NodeTuple> theValueClassList = theNode.getValue();
                 ScalarNode theKeyNode;
@@ -1485,7 +1483,7 @@ public class SlideBook7Reader  extends FormatReader {
                 SlideBook7Reader.LOGGER.debug("", e);
             }
             return true;
-        } 
+        }
 
         public Boolean LoadAnnotations()
         {
@@ -1507,13 +1505,8 @@ public class SlideBook7Reader  extends FormatReader {
 
             try (InputStream inputStream = new FileInputStream(thePath); Reader inputStreamReader = new InputStreamReader(inputStream);)
             {
-                // making sure that the yaml code limit is big enough for this file
-                File fil = new File(thePath);
-                long length = fil.length();
-                LoaderOptions loadingConfig = new LoaderOptions();
-                loadingConfig.setCodePointLimit((int)length + 10000);
-                Yaml yaml = new Yaml(loadingConfig);
-                MappingNode theNode = (MappingNode)yaml.compose(inputStreamReader);
+                MappingNode theNode = getMappingNode(thePath, inputStreamReader);
+
                 int theLastIndex = 0;
                 CDataTableHeaderRecord70 theDataTableHeaderRecord70 = new CDataTableHeaderRecord70();
                 theLastIndex = theDataTableHeaderRecord70.Decode(theNode);
@@ -1596,13 +1589,7 @@ public class SlideBook7Reader  extends FormatReader {
 
             try (InputStream inputStream = new FileInputStream(thePath);
                 Reader inputStreamReader = new InputStreamReader(inputStream);) {
-                // making sure that the yaml code limit is big enough for this file
-                File fil = new File(thePath);
-                long length = fil.length();
-                LoaderOptions loadingConfig = new LoaderOptions();
-                loadingConfig.setCodePointLimit((int)length + 10000);
-                Yaml yaml = new Yaml(loadingConfig);
-                MappingNode theNode = (MappingNode)yaml.compose(inputStreamReader);
+                MappingNode theNode = getMappingNode(thePath, inputStreamReader);
                 ScalarNode theKeyNode;
                 Node theCurrentNode;
                 String theKey;
@@ -1637,13 +1624,7 @@ public class SlideBook7Reader  extends FormatReader {
 
             try (InputStream inputStream = new FileInputStream(thePath);
                 Reader inputStreamReader = new InputStreamReader(inputStream);) {
-                // making sure that the yaml code limit is big enough for this file
-                File fil = new File(thePath);
-                long length = fil.length();
-                LoaderOptions loadingConfig = new LoaderOptions();
-                loadingConfig.setCodePointLimit((int)length + 10000);
-                Yaml yaml = new Yaml(loadingConfig);
-                MappingNode theNode = (MappingNode)yaml.compose(inputStreamReader);
+                MappingNode theNode = getMappingNode(thePath, inputStreamReader);
                 ScalarNode theKeyNode;
                 Node theCurrentNode;
                 String theKey;
@@ -1690,13 +1671,7 @@ public class SlideBook7Reader  extends FormatReader {
 
             try (InputStream inputStream = new FileInputStream(thePath);
                 Reader inputStreamReader = new InputStreamReader(inputStream);) {
-                // making sure that the yaml code limit is big enough for this file
-                File fil = new File(thePath);
-                long length = fil.length();
-                LoaderOptions loadingConfig = new LoaderOptions();
-                loadingConfig.setCodePointLimit((int)length + 10000);
-                Yaml yaml = new Yaml(loadingConfig);
-                MappingNode theNode = (MappingNode)yaml.compose(inputStreamReader);
+                MappingNode theNode = getMappingNode(thePath, inputStreamReader);
                 ScalarNode theKeyNode;
                 Node theCurrentNode;
                 String theKey;
@@ -1745,14 +1720,7 @@ public class SlideBook7Reader  extends FormatReader {
 
             try (InputStream inputStream = new FileInputStream(thePath);
                 Reader inputStreamReader = new InputStreamReader(inputStream);) {
-                // making sure that the yaml code limit is big enough for this file
-                File fil = new File(thePath);
-                long length = fil.length();
-                LoaderOptions loadingConfig = new LoaderOptions();
-                loadingConfig.setCodePointLimit((int)length + 10000);
-                Yaml yaml = new Yaml(loadingConfig);
-                //Yaml yaml = new Yaml();
-                MappingNode theNode = (MappingNode)yaml.compose(inputStreamReader);
+                MappingNode theNode = getMappingNode(thePath, inputStreamReader);
                 ScalarNode theKeyNode;
                 Node theCurrentNode;
                 String theKey;
