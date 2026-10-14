@@ -32,6 +32,7 @@
 
 package loci.formats.in;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.io.File;
@@ -2700,7 +2701,7 @@ public class SlideBook7Reader  extends FormatReader {
         }
     }
 
-    class DataLoader {
+    class DataLoader implements Closeable {
         public String mSlidePath;
         public String mErrorMessage;
         public CSBFile70 mFile;
@@ -2764,18 +2765,6 @@ public class SlideBook7Reader  extends FormatReader {
             }
         }
 
-        public Boolean ReadSld(InputStream inInputStream) throws FileNotFoundException
-        {
-            mSlideRecord = new CSlideRecord70();
-            try {
-                SlideBook7Reader.LOGGER.debug("ReadSld(stream): mByteOrdering: {}", mSlideRecord.mByteOrdering);
-                return true;
-            } catch (Exception e) {
-                mErrorMessage += "Could not load file: " + mSlidePath;
-                SlideBook7Reader.LOGGER.error("ReadSld(): " + mErrorMessage, e);
-                return false;
-            }
-        }
         public int GetNumCaptures()
         {
             return mCImageGroupList.size();
@@ -2916,8 +2905,8 @@ public class SlideBook7Reader  extends FormatReader {
             return (short)theVal;
         }
 
-        public void CloseFile() throws IOException
-        {
+        @Override
+        public void close() throws IOException {
           for (String key : mPathToStreamMap.keySet()) {
             RandomAccessInputStream stream = mPathToStreamMap.get(key);
             stream.close();
@@ -2945,50 +2934,32 @@ public class SlideBook7Reader  extends FormatReader {
 
   // -- IFormatReader API methods --
 
-  /* @see loci.formats.IFormatReader#isThisType(RandomAccessInputStream) */
-  public boolean isThisType(RandomAccessInputStream stream) throws IOException {
-        try {
-            if(mDataLoader == null) return false;
-            Boolean res = mDataLoader.ReadSld(stream);
-            mDataLoader.CloseFile();
-            return res;
-        } catch (FileNotFoundException e) {
-            LOGGER.debug("File could not be opened", e);
-        }
-        LOGGER.debug("SlideBook7Reader: isThisType - stream: returning false");
-
-    return false;
-  }
-
   /* @see loci.formats.IFormatReader#isThisType(String, boolean) */
   public boolean isThisType(String file, boolean open) {
-        try {
-            String mytestfile = file;
-            LOGGER.debug("SlideBook7Reader: isThisType - String - open: {}", open);
-            if(open)
-            {
-                boolean suffixMatch = file.endsWith(".sldy") || file.endsWith(".sldyz");  
-                LOGGER.debug("SlideBook7Reader: isThisType - String: suffixMatch {}", suffixMatch );
-                if(!suffixMatch)
-                {
-                    LOGGER.debug("SlideBook7Reader: isThisType - String: suffix mismath, returning false");
-                    return false;
-                }
-            }
-            // Check the first few bytes to determine if the file can be read by this reader.
-            if (!open) return super.isThisType(mytestfile, open); // no file system access
-
-            Location theFileLocation = new Location(mytestfile).getAbsoluteFile();
-            DataLoader dataLoader = new DataLoader(theFileLocation.getAbsolutePath());
-            Boolean res = dataLoader.ReadSld();
-            dataLoader.CloseFile();
-            LOGGER.debug("SlideBook7Reader: isThisType - String: returning: {}", res );
-            return res;
-        } catch (IOException e) {
-            LOGGER.debug("SlideBook7Reader: isThisType - String: stack trace", e);
+    try {
+      LOGGER.debug("SlideBook7Reader: isThisType - String - open: {}", open);
+      if (open) {
+        boolean suffixMatch = checkSuffix(file, suffixes);
+        LOGGER.debug("SlideBook7Reader: isThisType - String: suffixMatch {}", suffixMatch);
+        if (!suffixMatch) {
+          LOGGER.debug("SlideBook7Reader: isThisType - String: suffix mismath, returning false");
+          return false;
         }
+      }
+      // Check the first few bytes to determine if the file can be read by this reader.
+      if (!open) return super.isThisType(file, open); // no file system access
 
-        LOGGER.debug("SlideBook7Reader: isThisType - String: return false " );
+      Location theFileLocation = new Location(file).getAbsoluteFile();
+      try (DataLoader dataLoader = new DataLoader(theFileLocation.getAbsolutePath())) {
+        Boolean res = dataLoader.ReadSld();
+        LOGGER.debug("SlideBook7Reader: isThisType - String: returning: {}", res);
+        return res;
+      }
+    } catch (IOException e) {
+      LOGGER.debug("SlideBook7Reader: isThisType - String: stack trace", e);
+    }
+
+    LOGGER.debug("SlideBook7Reader: isThisType - String: return false ");
 
     return false;
   }
@@ -3098,8 +3069,10 @@ public class SlideBook7Reader  extends FormatReader {
   public void close(boolean fileOnly) throws IOException {
     super.close(fileOnly);
     if(mDataLoader == null) return;
-    mDataLoader.CloseFile();
-    mDataLoader = null;
+    if (!fileOnly) {
+      mDataLoader.close();
+      mDataLoader = null;
+    }
   }
 
     private static void addLine(
