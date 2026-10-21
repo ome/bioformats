@@ -2153,6 +2153,21 @@ public class LIFReader extends FormatReader {
         }
         tilesAttachmentFound = true;
       }
+      else if ("HardwareSetting".equals(attachmentName)) {
+        NodeList channelList = getNodes(attachment, "LDM_Block_Sequential_List");
+        if (channelList != null && channelList.getLength() > 0) {
+          NodeList widefieldChannels = getNodes((Element) channelList.item(0), "WideFieldChannelInfo");
+          if (widefieldChannels != null && widefieldChannels.getLength() > 0) {
+            if (channelNames[image] == null) {
+              channelNames[image] = new String[widefieldChannels.getLength()];
+            }
+            for (int wfChannel=0; wfChannel<widefieldChannels.getLength(); wfChannel++) {
+              Element channel = (Element) widefieldChannels.item(wfChannel);
+              channelNames[image][wfChannel] = channel.getAttribute("UserDefName");
+            }
+          }
+        }
+      }
     }
 
     if (!tilesAttachmentFound) {
