@@ -330,9 +330,11 @@ public class LIFReader extends FormatReader {
     long planeSize = (long) getSizeX() * getSizeY() * bpp;
     long nextOffset = index + 1 < memoryBlocks.size() ?
       memoryBlocks.get(index + 1).fileOffset : endPointer;
-    long bytesToSkip = nextOffset - offset - planeSize * getImageCount();
+    long bytesToSkip = memoryBlocks.get(index).blockLength - planeSize * getImageCount();
     bytesToSkip /= getSizeY();
-    if ((getSizeX() % 4) == 0) bytesToSkip = 0;
+    if ((getSizeX() % 4) == 0) {
+      bytesToSkip = 0;
+    }
 
     if (offset + (planeSize + bytesToSkip * getSizeY()) * no >= in.length()) {
       // truncated file; imitate LAS AF and return blank planes
@@ -556,7 +558,7 @@ public class LIFReader extends FormatReader {
 
       String memBlockID = DataTools.stripString(in.readString(descrLength));
       if (blockLength > 0) {
-        memoryBlocks.add(new MemoryBlock(in.getFilePointer(), memBlockID));
+        memoryBlocks.add(new MemoryBlock(in.getFilePointer(), memBlockID, blockLength));
       }
 
       in.seek(in.getFilePointer() + blockLength);
@@ -2630,11 +2632,13 @@ public class LIFReader extends FormatReader {
 
   class MemoryBlock {
     public long fileOffset;
+    public long blockLength;
     public String id;
 
-    public MemoryBlock(long offset, String blockID) {
+    public MemoryBlock(long offset, String blockID, long length) {
       id = blockID;
       fileOffset = offset;
+      blockLength = length;
     }
 
     @Override
