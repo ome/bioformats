@@ -238,9 +238,8 @@ public class OBFReader extends FormatReader {
       while (stackPosition != 0);
     }
 
+    MetadataTools.populatePixels(metadataStore, this, false, false);
     if (ome_meta_data == null) {
-      MetadataTools.populatePixels(metadataStore, this);
-
       for (int image = 0; image != core.size(); ++ image) {
         CoreMetadata meta_data = core.get(image);
 
@@ -376,14 +375,14 @@ public class OBFReader extends FormatReader {
       meta_data.bitsPerPixel = getBitsPerPixel(type);
       meta_data.interleaved = false;
 
+      stack.bytesPerSample = meta_data.bitsPerPixel / 8;
 
       if((type & 0x40000000) != 0)
       {
         meta_data.interleaved = true;
         meta_data.sizeC *= 2;
+        stack.bytesPerSample *= 2;
       }
-
-      stack.bytesPerSample = meta_data.bitsPerPixel / 8;
 
       meta_data.indexed = false;
       meta_data.rgb = meta_data.interleaved;
