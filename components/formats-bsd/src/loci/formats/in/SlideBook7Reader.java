@@ -1505,19 +1505,24 @@ public class SlideBook7Reader  extends FormatReader {
                     IntIntPair theIIPair = GetIntegerValue(theNode,theLastIndex,"theTimepointIndex");
                     theLastIndex = theIIPair.mInt2;
                     if(theLastIndex < 0) break;
+                    int theTimepointIndex = theIIPair.mInt1;
+                    SlideBook7Reader.LOGGER.debug("theTimepointIndex the value: {}",theTimepointIndex);
 
                     CAnnotations theAnno = new CAnnotations();
 
-                    theIIPair = GetIntegerValue(theNode,theLastIndex,"theCubeAnnotation70ListSize");
-                    SlideBook7Reader.LOGGER.debug("theCubeAnnotation70ListSize: {}", theIIPair.mInt1);
-                    Integer theCubeAnnotation70ListSize = theIIPair.mInt1;
-                    theLastIndex = theIIPair.mInt2;
-
-                    for(int theAnnotationIndex = 0;theAnnotationIndex < theCubeAnnotation70ListSize;theAnnotationIndex++)
+                    if(theTimepointIndex == 0)
                     {
-                        CCubeAnnotation70 theCubeAnnotation70 = new CCubeAnnotation70();
-                        theLastIndex = theCubeAnnotation70.Decode(theNode,theLastIndex);
-                        theAnno.mCubeAnnotationList.add(theCubeAnnotation70);
+                        theIIPair = GetIntegerValue(theNode,theLastIndex,"theCubeAnnotation70ListSize");
+                        SlideBook7Reader.LOGGER.debug("theCubeAnnotation70ListSize: {}", theIIPair.mInt1);
+                        Integer theCubeAnnotation70ListSize = theIIPair.mInt1;
+                        theLastIndex = theIIPair.mInt2;
+
+                        for(int theAnnotationIndex = 0;theAnnotationIndex < theCubeAnnotation70ListSize;theAnnotationIndex++)
+                        {
+                            CCubeAnnotation70 theCubeAnnotation70 = new CCubeAnnotation70();
+                            theLastIndex = theCubeAnnotation70.Decode(theNode,theLastIndex);
+                            theAnno.mCubeAnnotationList.add(theCubeAnnotation70);
+                        }
                     }
 
                     theIIPair = GetIntegerValue(theNode,theLastIndex,"theAnnotation70ListSize");
