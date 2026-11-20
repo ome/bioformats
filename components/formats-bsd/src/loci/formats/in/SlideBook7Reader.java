@@ -1510,7 +1510,10 @@ public class SlideBook7Reader  extends FormatReader {
 
                     CAnnotations theAnno = new CAnnotations();
 
-                    if(theTimepointIndex == 0)
+                    List<NodeTuple> theValueClassList = theNode.getValue();
+                    ScalarNode theKeyNode =  (ScalarNode)theValueClassList.get(theLastIndex).getKeyNode();
+                    String theKey = theKeyNode.getValue();
+                    if ("theCubeAnnotation70ListSize".equals(theKey))
                     {
                         theIIPair = GetIntegerValue(theNode,theLastIndex,"theCubeAnnotation70ListSize");
                         SlideBook7Reader.LOGGER.debug("theCubeAnnotation70ListSize: {}", theIIPair.mInt1);
