@@ -122,6 +122,40 @@ public class FormatToolsTest {
     };
   }
 
+  @DataProvider(name = "scaledPhysicalSize")
+  public Object[][] createScaledPhysicalSizes() {
+    return new Object[][] {
+      {null, 1.0, null},
+      {new Length(2.0, UNITS.MICROMETER), 1.0, new Length(2.0, UNITS.MICROMETER)},
+      {new Length(2.0, UNITS.MICROMETER), 0.5, new Length(1.0, UNITS.MICROMETER)},
+      {new Length(3.0, UNITS.MILLIMETER), 0.25, new Length(0.75, UNITS.MILLIMETER)},
+      {new Length(0.3, UNITS.MICROMETER), 2.0, new Length(0.6, UNITS.MICROMETER)},
+    };
+  }
+
+  @DataProvider(name = "pixelCountScaledPhysicalSize")
+  public Object[][] createPixelCountScaledPhysicalSizes() {
+    return new Object[][] {
+      {null, 1, 1, null},
+      {new Length(1.0, UNITS.METER), 1024, 0, null},
+      {new Length(1.0, UNITS.METER), 0, 1, new Length(0.0, UNITS.METER)},
+      {new Length(2.0, UNITS.MICROMETER), 500, 500, new Length(2.0, UNITS.MICROMETER)},
+      {new Length(2.0, UNITS.MICROMETER), 1024, 512, new Length(4.0, UNITS.MICROMETER)},
+      {new Length(1.75, UNITS.MILLIMETER), 2048, 512, new Length(7.0, UNITS.MILLIMETER)},
+      {new Length(0.6, UNITS.MICROMETER), 1000, 2000, new Length(0.3, UNITS.MICROMETER)},
+    };
+  }
+
+  @Test(dataProvider = "scaledPhysicalSize")
+  public void testGetScaledPhysicalSize(Length original, double scale, Length expected) {
+    assertEquals(expected, FormatTools.getScaledPhysicalSize(original, scale));
+  }
+
+  @Test(dataProvider = "pixelCountScaledPhysicalSize")
+  public void testGetScaledPhysicalSizeByPixelCount(Length original, int start, int end, Length expected) {
+    assertEquals(expected, FormatTools.getScaledPhysicalSize(original, start, end));
+  }
+
   @Test(dataProvider = "physicalSizeNoUnit")
   public void testGetPhysicalSizeNoUnit(Double value, Length length) {
     assertEquals(length, FormatTools.getPhysicalSizeX(value));
