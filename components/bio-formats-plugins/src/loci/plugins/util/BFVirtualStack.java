@@ -57,6 +57,7 @@ public class BFVirtualStack extends VirtualStack {
   // -- Fields --
 
   protected ImageProcessorReader reader;
+  private final IFormatReader sharedReader;
   protected String id;
   protected Cache cache;
 
@@ -100,6 +101,7 @@ public class BFVirtualStack extends VirtualStack {
   {
     super(getWidth(r, path, r.getSeries()), getHeight(r, path, r.getSeries()),
       null, path);
+    sharedReader = r;
     reader = new ImageProcessorReader(r);
     id = path;
 
@@ -151,7 +153,15 @@ public class BFVirtualStack extends VirtualStack {
   // -- VirtualStack API methods --
 
   @Override
-  public synchronized ImageProcessor getProcessor(int n) {
+  public ImageProcessor getProcessor(int n) {
+    // Stacks for different series can share a reader. Keep the series selected
+    // until metadata access and all reads for this processor have finished.
+    synchronized (sharedReader) {
+      return getProcessorForSeries(n);
+    }
+  }
+
+  private ImageProcessor getProcessorForSeries(int n) {
     reader.setSeries(series);
 
     // check cache first
@@ -261,25 +271,31 @@ public class BFVirtualStack extends VirtualStack {
 
   @Override
   public int getWidth() {
-    reader.setSeries(series);
-    return reader.getSizeX();
+    synchronized (sharedReader) {
+      reader.setSeries(series);
+      return reader.getSizeX();
+    }
   }
 
   @Override
   public int getHeight() {
-    reader.setSeries(series);
-    return reader.getSizeY();
+    synchronized (sharedReader) {
+      reader.setSeries(series);
+      return reader.getSizeY();
+    }
   }
 
   @Override
   public int getSize() {
-    if (reader.getCurrentFile() == null) return 0;
-    if (planeIndexes != null) {
-      return planeIndexes.length;
+    synchronized (sharedReader) {
+      if (reader.getCurrentFile() == null) return 0;
+      if (planeIndexes != null) {
+        return planeIndexes.length;
+      }
+      reader.setSeries(series);
+      if (merge) return new ChannelMerger(reader).getImageCount();
+      return reader.getImageCount();
     }
-    reader.setSeries(series);
-    if (merge) return new ChannelMerger(reader).getImageCount();
-    return planeIndexes == null ? reader.getImageCount() : planeIndexes.length;
   }
 
   @Override

@@ -36,6 +36,11 @@
       <class name="loci.plugins.in.ImporterTest"/>
    </classes>
  </test>
+  <test name="BFVirtualStackTest">
+    <classes>
+      <class name="loci.plugins.in.BFVirtualStackTest"/>
+    </classes>
+  </test>
  <test name="MacroTest">
     <classes>
       <class name="loci.plugins.in.MacroTest"/>
