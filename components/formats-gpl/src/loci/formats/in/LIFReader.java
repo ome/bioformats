@@ -317,7 +317,7 @@ public class LIFReader extends FormatReader {
     }
 
     int index = getTileIndex(series);
-    if (index >= memoryBlocks.size()) {
+    if (index >= memoryBlocks.size() || memoryBlocks.get(index) == null) {
       // truncated file; imitate LAS AF and return blank planes
       Arrays.fill(buf, getFillColor());
       return buf;
@@ -328,8 +328,14 @@ public class LIFReader extends FormatReader {
     int bpp = bytes * getRGBChannelCount();
 
     long planeSize = (long) getSizeX() * getSizeY() * bpp;
-    long nextOffset = index + 1 < memoryBlocks.size() ?
-      memoryBlocks.get(index + 1).fileOffset : endPointer;
+    long nextOffset = endPointer;
+    for (int next = index + 1; next < memoryBlocks.size(); next++) {
+      MemoryBlock block = memoryBlocks.get(next);
+      if (block != null) {
+        nextOffset = block.fileOffset;
+        break;
+      }
+    }
     long bytesToSkip = nextOffset - offset - planeSize * getImageCount();
     bytesToSkip /= getSizeY();
     if ((getSizeX() % 4) == 0) bytesToSkip = 0;
@@ -1183,12 +1189,17 @@ public class LIFReader extends FormatReader {
         // image is being referenced from an event list
         imageNodes.add(image);
         if (oldBlocks != null) {
-          for (MemoryBlock block : oldBlocks) {
-            if (memBlockID.equals(block.id)) {
-              memoryBlocks.add(block);
-              break;
+          MemoryBlock matchingBlock = null;
+          if (memBlockID != null && !memBlockID.isEmpty()) {
+            for (MemoryBlock block : oldBlocks) {
+              if (memBlockID.equals(block.id)) {
+                matchingBlock = block;
+                break;
+              }
             }
           }
+          // Keep the metadata and pixel blocks aligned when an image has no pixels.
+          memoryBlocks.add(matchingBlock);
         }
       }
     }
