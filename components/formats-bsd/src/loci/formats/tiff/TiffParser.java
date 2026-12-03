@@ -1454,7 +1454,14 @@ public class TiffParser implements Closeable {
   }
 
   private void updateOnDemandStreams(IFD ifd) {
-    for (int tag : ifd.keySet()) {
+    int[] tileTags = new int[] {
+      IFD.STRIP_OFFSETS,
+      IFD.TILE_OFFSETS,
+      IFD.STRIP_BYTE_COUNTS,
+      IFD.TILE_BYTE_COUNTS
+    };
+
+    for (int tag : tileTags) {
       if (ifd.get(tag) instanceof OnDemandLongArray) {
         OnDemandLongArray array = (OnDemandLongArray) ifd.get(tag);
         if (array != null) {
