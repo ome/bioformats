@@ -213,6 +213,12 @@ public class MemoizerTest {
       protected Deser getDeser() {
         return serializer;
       }
+
+      @Override
+      public IFormatReader loadMemo() {
+        // Force a save even after the first memo was installed successfully.
+        return null;
+      }
     };
     try {
       memoizer.setId(id);
@@ -220,7 +226,11 @@ public class MemoizerTest {
       byte[] initialMemo = Files.readAllBytes(memoizer.getMemoFile().toPath());
       serializer.fail = true;
       assertFalse(memoizer.saveMemo());
-      assertEquals(Files.readAllBytes(memoizer.getMemoFile().toPath()), initialMemo);
+      memoizer.close();
+      memoizer.setId(id);
+      assertFalse(memoizer.isSavedToMemo());
+      byte[] retainedMemo = Files.readAllBytes(memoizer.getMemoFile().toPath());
+      assertEquals(retainedMemo, initialMemo);
       assertEquals(idDir.list().length, 2);
     } finally {
       memoizer.close();

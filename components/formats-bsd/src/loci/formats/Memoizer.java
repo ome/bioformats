@@ -385,7 +385,6 @@ public class Memoizer extends ReaderWrapper {
 
   private File memoFile;
 
-
   private boolean skipLoad = false;
 
   private boolean skipSave = false;
@@ -980,6 +979,9 @@ public class Memoizer extends ReaderWrapper {
 
   /**
    * Save a reader including all reader wrappers inside a memo file.
+   *
+   * @return true if the memo was installed atomically. If the filesystem
+   *         cannot perform the move, an existing memo is kept.
    */
   public boolean saveMemo() {
 
