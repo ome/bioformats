@@ -69,6 +69,7 @@ public class BFVirtualStack extends VirtualStack {
   private boolean record;
 
   private int series;
+  private final int imageCount;
 
   private int[] len;
 
@@ -108,6 +109,8 @@ public class BFVirtualStack extends VirtualStack {
     this.record = record;
 
     this.series = r.getSeries();
+    imageCount = this.merge ? new ChannelMerger(r).getImageCount() :
+      r.getImageCount();
 
     // set up cache
     Modulo moduloC = r.getModuloC();
@@ -260,26 +263,10 @@ public class BFVirtualStack extends VirtualStack {
   }
 
   @Override
-  public int getWidth() {
-    reader.setSeries(series);
-    return reader.getSizeX();
-  }
-
-  @Override
-  public int getHeight() {
-    reader.setSeries(series);
-    return reader.getSizeY();
-  }
-
-  @Override
   public int getSize() {
     if (reader.getCurrentFile() == null) return 0;
-    if (planeIndexes != null) {
-      return planeIndexes.length;
-    }
-    reader.setSeries(series);
-    if (merge) return new ChannelMerger(reader).getImageCount();
-    return planeIndexes == null ? reader.getImageCount() : planeIndexes.length;
+    int[] indexes = planeIndexes;
+    return indexes == null ? imageCount : indexes.length;
   }
 
   @Override
