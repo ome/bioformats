@@ -29,11 +29,7 @@ if not "%NO_UPDATE_CHECK%" == "" (
 
 rem Run profiling if the BF_PROFILE flag is set.
 if not "%BF_PROFILE%" == "" (
-  if "%BF_PROFILE_DEPTH%" == "" (
-    rem Set default profiling depth
-    set BF_PROFILE_DEPTH=30
-  )
-  set BF_FLAGS=%BF_FLAGS% -agentlib:hprof=cpu=samples,depth=!BF_PROFILE_DEPTH!,file=%BF_PROG%.hprof
+  set BF_FLAGS=%BF_FLAGS% "-XX:StartFlightRecording=settings=profile,filename=%BF_PROG%.jfr,dumponexit=true"
 )
 
 
