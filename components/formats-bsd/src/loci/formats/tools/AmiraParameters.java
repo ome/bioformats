@@ -321,7 +321,7 @@ public class AmiraParameters {
       // of Integers and Doubles
       Double[] doubleResult = new Double[result.size()];
       for (int i = 0; i < doubleResult.length; i++) {
-        doubleResult[i] = new Double(result.get(i).doubleValue());
+        doubleResult[i] = result.get(i).doubleValue();
       }
       return doubleResult;
     }
@@ -343,7 +343,7 @@ public class AmiraParameters {
   {
     Double[] result = new Double[count];
     for (int i = 0; i < count; i++) {
-      result[i] = new Double(readNumber().doubleValue());
+      result[i] = readNumber().doubleValue();
       skipWhiteSpace();
     }
     return result;
