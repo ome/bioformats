@@ -12,6 +12,11 @@
 # Set the NO_UPDATE_CHECK flag to skip the update check.
 #NO_UPDATE_CHECK=1
 
+# Set BF_PROFILE to save a Java Flight Recorder profile on exit.
+# The recording is written to <Java class name>.jfr in the working directory.
+# The old BF_PROFILE_DEPTH setting is no longer used.
+#BF_PROFILE=1
+
 # If you are behind a proxy server, the host name and port must be set.
 #PROXY_HOST=
 #PROXY_PORT=

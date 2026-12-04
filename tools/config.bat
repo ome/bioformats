@@ -12,6 +12,11 @@ rem set BF_MAX_MEM=1g
 rem Set the NO_UPDATE_CHECK flag to skip the update check.
 rem set NO_UPDATE_CHECK=1
 
+rem Set BF_PROFILE to save a Java Flight Recorder profile on exit.
+rem The recording is written to a .jfr file named after the Java class.
+rem The old BF_PROFILE_DEPTH setting is no longer used.
+rem set BF_PROFILE=1
+
 rem If you are behind a proxy server, the host name and port must be set.
 rem set PROXY_HOST=
 rem set PROXY_PORT=
