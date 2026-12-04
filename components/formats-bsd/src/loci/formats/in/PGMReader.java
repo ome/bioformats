@@ -32,6 +32,9 @@
 
 package loci.formats.in;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.StreamTokenizer;
 import java.io.StreamTokenizer;
 import java.io.IOException;
 import java.util.StringTokenizer;
@@ -155,7 +158,7 @@ public class PGMReader extends FormatReader {
     m.sizeC = (magic.equals("P3") || magic.equals("P6")) ? 3 : 1;
     final boolean isBlackAndWhite = magic.equals("P1") || magic.equals("P4");
 
-    StreamTokenizer st = new StreamTokenizer(in);
+    StreamTokenizer st = new StreamTokenizer(new BufferedReader(new InputStreamReader(in)));
     st.commentChar('#');
 
     int token;
