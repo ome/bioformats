@@ -467,7 +467,7 @@ public class TissueFAXSReader extends FormatReader {
       store.setObjectiveLensNA(lensNA, 0, index);
 
       String immersion = region.regionMetadata.getString("ObjectiveImmersion");
-      store.setObjectiveImmersion(getImmersion(immersion), 0, index);
+      store.setObjectiveImmersion(MetadataTools.getImmersion(immersion), 0, index);
 
       Double magnification = region.regionMetadata.getDouble("ObjectiveNominalMagnification");
       store.setObjectiveNominalMagnification(magnification, 0, index);
@@ -500,7 +500,7 @@ public class TissueFAXSReader extends FormatReader {
         store.setPixelsPhysicalSizeY(physicalSizeY, resIndex);
 
         String acquisitionMode = region.regionMetadata.getString("AcquisitionMode");
-        AcquisitionMode mode = getAcquisitionMode(acquisitionMode);
+        AcquisitionMode mode = MetadataTools.getAcquisitionMode(acquisitionMode);
 
         for (int c=0; c<region.channels.size(); c++) {
           Channel ch = region.channels.get(c);

@@ -38,6 +38,7 @@ package loci.formats.codec;
  * @author Eric Kjellman egkjellman at wisc.edu
  * @deprecated Use loci.common.RandomAccessInputStream instead
  */
+@Deprecated
 public class BitBuffer {
 
   private ome.codecs.BitBuffer buffer;

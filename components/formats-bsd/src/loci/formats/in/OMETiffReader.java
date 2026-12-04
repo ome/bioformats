@@ -1380,6 +1380,7 @@ public class OMETiffReader extends SubResolutionFormatReader {
    * @return the metadata store.
    * @deprecated Use the general {@link SubResolutionFormatReader#getMetadataStore()} method.
    */
+  @Deprecated
   public MetadataStore getMetadataStoreForDisplay() {
     return getMetadataStore();
   }
@@ -1398,6 +1399,7 @@ public class OMETiffReader extends SubResolutionFormatReader {
    * @return the metadata store.
    * @deprecated Use the general {@link SubResolutionFormatReader#getMetadataStore()} method.
    */
+  @Deprecated
   public MetadataStore getMetadataStoreForConversion() {
     return getMetadataStore();
   }

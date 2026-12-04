@@ -1139,7 +1139,7 @@ public class ICSReader extends FormatReader {
                channelNames.put(n, value);
              }
              else if (key.equalsIgnoreCase("history cube")) {
-               channelNames.put(new Integer(channelNames.size()), value);
+               channelNames.put(channelNames.size(), value);
              }
              else if (key.equalsIgnoreCase("history cube emm nm")) {
                if (emWaves == null) {

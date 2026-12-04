@@ -1330,7 +1330,7 @@ public class LeicaReader extends FormatReader {
 
       String[] tokens = contentID.split("\\|");
 
-      LOGGER.trace("Parsing tokens: {}", tokens);
+      LOGGER.trace("Parsing tokens: {}", (Object[]) tokens);
       if (tokens[0].startsWith("CDetectionUnit")) {
         if (tokens[1].startsWith("PMT")) {
           // detector information

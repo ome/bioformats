@@ -2279,21 +2279,21 @@ public class DicomReader extends SubResolutionFormatReader implements IAxisOrien
     if (pixelSizeX == null) {
       return null;
     }
-    return FormatTools.getPhysicalSizeX(new Double(pixelSizeX), UNITS.MILLIMETER);
+    return FormatTools.getPhysicalSizeX(Double.parseDouble(pixelSizeX), UNITS.MILLIMETER);
   }
 
   public Length getPixelSizeY() {
     if (pixelSizeY == null) {
       return null;
     }
-    return FormatTools.getPhysicalSizeY(new Double(pixelSizeY), UNITS.MILLIMETER);
+    return FormatTools.getPhysicalSizeY(Double.parseDouble(pixelSizeY), UNITS.MILLIMETER);
   }
 
   public Length getPixelSizeZ() {
     if (pixelSizeZ == null) {
       return null;
     }
-    return FormatTools.getPhysicalSizeZ(new Double(pixelSizeZ), UNITS.MILLIMETER);
+    return FormatTools.getPhysicalSizeZ(pixelSizeZ, UNITS.MILLIMETER);
   }
 
   public List<Double> getPositionX() {

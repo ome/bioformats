@@ -220,8 +220,8 @@ public class TiffWriter extends FormatWriter {
     IFD ifd = new IFD();
     boolean usingTiling = getTileSizeX() > 0 && getTileSizeY() > 0;
     if (usingTiling) {
-      ifd.put(new Integer(IFD.TILE_WIDTH), new Long(getTileSizeX()));
-      ifd.put(new Integer(IFD.TILE_LENGTH), new Long(getTileSizeY()));
+      ifd.put(IFD.TILE_WIDTH, Long.valueOf(getTileSizeX()));
+      ifd.put(IFD.TILE_LENGTH, Long.valueOf(getTileSizeY()));
     }
     return ifd;
   }

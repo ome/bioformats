@@ -38,6 +38,7 @@ package loci.formats.codec;
  * @author Curtis Rueden ctrueden at wisc.edu
  * @deprecated Use loci.common.RandomAccessOutputStream instead
  */
+@Deprecated
 public class BitWriter {
   private ome.codecs.BitWriter writer;
 
