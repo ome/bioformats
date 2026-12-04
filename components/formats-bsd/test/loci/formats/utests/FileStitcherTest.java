@@ -217,7 +217,7 @@ public class FileStitcherTest {
     String tag;
     String ptString = FormatTools.getPixelTypeString(PIXEL_TYPE);
     for (List<Integer> idx: product(Arrays.asList(patternDims))) {
-      tag = String.format("Z%dT%dC%d", idx.toArray(new Integer[idx.size()]));
+      tag = String.format("Z%dT%dC%d", (Object[]) idx.toArray(new Integer[idx.size()]));
       filenames.add(String.format(
           TEMPLATE, tag, ptString, SIZE_X, SIZE_Y, dims[0], dims[1], dims[2]));
     }
