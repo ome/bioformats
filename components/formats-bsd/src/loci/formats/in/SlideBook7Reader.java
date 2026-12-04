@@ -1,4 +1,3 @@
-
 /*
  * #%L
  * BSD implementations of Bio-Formats readers and writers
@@ -33,6 +32,7 @@
 
 package loci.formats.in;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.io.File;
@@ -47,6 +47,10 @@ import java.util.HashMap;
 import java.util.TreeMap;
 import java.util.List;
 import static java.lang.Integer.max;
+import java.lang.Math;
+import java.io.BufferedReader;
+import java.io.FileReader;
+import java.util.Locale;
 
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.nodes.MappingNode;
@@ -74,11 +78,20 @@ import ome.units.UNITS;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Base64;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 
 public class SlideBook7Reader  extends FormatReader {
 
-    public static Logger LOGGER =
+    public static final Logger LOGGER =
         LoggerFactory.getLogger(SlideBook7Reader.class);
+    public static final String ENCODING_ASCII = "ascii";
+    public static final String ENCODING_BASE64 = "base64";
 
     // type of ROI annotations supported
     enum EGraphicType {
@@ -116,6 +129,229 @@ public class SlideBook7Reader  extends FormatReader {
     }
 
     class ClassDecoder {
+        public String encoding = SlideBook7Reader.ENCODING_ASCII;
+
+        public Boolean isAsciiEncoding() {
+          return SlideBook7Reader.ENCODING_ASCII.equals(encoding);
+        }
+
+        public Boolean isBase64Encoding() {
+          return SlideBook7Reader.ENCODING_BASE64.equals(encoding);
+        }
+
+        public Boolean exists(String inPath)
+        {
+            Path path = Paths.get(inPath);
+            return Files.exists(path) && Files.isRegularFile(path);
+        }
+
+        public void DetectYamlEncoding(String inPath) throws IOException {
+            encoding = SlideBook7Reader.ENCODING_ASCII;
+            if (!exists(inPath)) return;
+
+            try (BufferedReader f = new BufferedReader(new FileReader(inPath))) {
+                String line;
+
+                while ((line = f.readLine()) != null) {
+                    String stripped = line.trim();
+
+                    if (stripped.isEmpty() || stripped.equals("---")) {
+                        continue;
+                    }
+
+                    if (line.startsWith("Encoding:")) {
+                        String value = line.substring("Encoding:".length()).trim().toLowerCase(Locale.ROOT);
+                        value = value.replace("\"", "");
+                        SlideBook7Reader.LOGGER.debug("DetectYamlEncoding: value is: {}", value);
+
+                        if (value.equals(SlideBook7Reader.ENCODING_BASE64) || value.equals(SlideBook7Reader.ENCODING_ASCII)) {
+                            encoding = value;
+                            return;
+                        }
+
+                        throw new IllegalArgumentException("Unknown Encoding value: " + value);
+                    }
+
+                    encoding = SlideBook7Reader.ENCODING_ASCII;
+                    return;
+                }
+            }
+        }
+
+        public String ConvertToString(String inValue,Boolean inReplaceSpecialChars) {
+          if (isAsciiEncoding()) {
+            if (inReplaceSpecialChars) {
+              return RestoreSpecialCharacters(inValue);
+            }
+            return inValue;
+          }
+          else if (isBase64Encoding()) {
+            SlideBook7Reader.LOGGER.debug("ConvertToString:input  inValue: {}", inValue);
+            //val = decodeBase64ToString(inValue);
+            return inValue;
+          }
+          throw new IllegalArgumentException("Invalid Encoding: " + encoding);
+        }
+
+        public Integer ConvertToInteger(String inValue) {
+          SlideBook7Reader.LOGGER.debug("ConvertToInteger: inValue: {} , Encoding: {}", inValue, encoding);
+          if (isAsciiEncoding()) {
+            Integer output = Integer.valueOf(inValue);
+            SlideBook7Reader.LOGGER.debug("ConvertToInteger: output  val: {}", output);
+            return output;
+          }
+          else if (isBase64Encoding()) {
+            Integer val = decodeBase64ToInteger(inValue, true);
+            SlideBook7Reader.LOGGER.debug("ConvertToInteger: output  val: {}", val);
+            return val;
+          }
+          throw new IllegalArgumentException("Invalid Encoding: " + encoding);
+        }
+
+        public Long ConvertToLong(String inValue) {
+          if (isAsciiEncoding()) {
+            return Long.valueOf(inValue);
+          }
+          else if (isBase64Encoding()) {
+            return decodeBase64ToInt64(inValue);
+          }
+          return 0L;
+        }
+
+        public Boolean ConvertToBoolean(String inValue) {
+          if (isAsciiEncoding()) {
+            return inValue.equals("true");
+          }
+          else if (isBase64Encoding()) {
+            long val = decodeBase64ToInteger(inValue, true);
+            return val != 0;
+          }
+          return false;
+        }
+
+        public Double ConvertToDouble(String inValue) {
+          if (isAsciiEncoding()) {
+            return Double.valueOf(inValue);
+          }
+          else if (isBase64Encoding()) {
+            return decodeBase64ToDouble(inValue);
+          }
+          return 0.0;
+        }
+
+        public Float ConvertToFloat(String inValue) {
+          if (isAsciiEncoding()) {
+            return Float.valueOf(inValue);
+          }
+          else if (isBase64Encoding()) {
+            return decodeBase64ToFloat(inValue);
+          }
+          return 0.0f;
+        }
+
+        public byte[] decodeBase64ToBytes(String s) {
+          if (s == null) {
+            throw new IllegalArgumentException("Input is null");
+          }
+          return Base64.getDecoder().decode(s.trim());
+        }
+
+        public String decodeBase64ToString(String s) {
+          byte[] data = decodeBase64ToBytes(s);
+          return new String(data, StandardCharsets.UTF_8);
+        }
+
+        public int decodeBase64ToInteger(String s, boolean signed) {
+            byte[] data = decodeBase64ToBytes(s);
+
+            if (data.length != 1 && data.length != 2 && data.length != 4 && data.length != 8) {
+                throw new IllegalArgumentException("Unsupported integer size: " + data.length + " bytes");
+            }
+
+            int value = 0;
+            for (int i = 0; i < data.length; i++) {
+                value |= ((int) (data[i] & 0xFF)) << (8 * i);   // little-endian
+            }
+
+            if (signed) {
+                int bits = data.length * 8;
+                int signBit = 1 << (bits - 1);
+                if ((value & signBit) != 0) {
+                    value -= (1L << bits);
+                }
+            }
+
+            return value;
+        }
+
+        public long decodeBase64ToLong(String s, boolean signed) {
+            byte[] data = decodeBase64ToBytes(s);
+
+            if (data.length != 1 && data.length != 2 && data.length != 4 && data.length != 8) {
+                throw new IllegalArgumentException("Unsupported integer size: " + data.length + " bytes");
+            }
+
+            long value = 0;
+            for (int i = 0; i < data.length; i++) {
+                value |= ((long) (data[i] & 0xFF)) << (8 * i);   // little-endian
+            }
+
+            if (signed) {
+                int bits = data.length * 8;
+                long signBit = 1L << (bits - 1);
+                if ((value & signBit) != 0) {
+                    value -= (1L << bits);
+                }
+            }
+
+            return value;
+        }
+
+        public double decodeBase64ToReal(String s) {
+            byte[] data = decodeBase64ToBytes(s);
+            ByteBuffer bb = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+
+            if (data.length == 4) {
+                return bb.getFloat();
+            }
+            if (data.length == 8) {
+                return bb.getDouble();
+            }
+
+            throw new IllegalArgumentException("Unsupported floating-point size: " + data.length + " bytes");
+        }
+
+        public int decodeBase64ToInt32(String s) {
+            byte[] data = decodeBase64ToBytes(s);
+            if (data.length != 4) {
+                throw new IllegalArgumentException("Expected 4 bytes, got " + data.length);
+            }
+            return ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).getInt();
+        }
+
+        public long decodeBase64ToInt64(String s) {
+            byte[] data = decodeBase64ToBytes(s);
+            if (data.length != 8) {
+                throw new IllegalArgumentException("Expected 8 bytes, got " + data.length);
+            }
+            return ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).getLong();
+        }
+
+        public float decodeBase64ToFloat(String s) {
+            byte[] data = decodeBase64ToBytes(s);
+            if (data.length != 4) {
+                throw new IllegalArgumentException("Expected 4 bytes, got " + data.length);
+            }
+            return ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).getFloat();
+        }
+
+        public double decodeBase64ToDouble(String s) {
+            byte[] data = decodeBase64ToBytes(s);
+            if (data.length != 8) {
+                throw new IllegalArgumentException("Expected 8 bytes, got " + data.length);
+            }
+            return ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).getDouble();
+        }
 
         public int Decode(MappingNode inNode)
         {
@@ -152,16 +388,18 @@ public class SlideBook7Reader  extends FormatReader {
             {
                 ScalarNode theKeyNode =  (ScalarNode)theValueClassList.get(theClassIndex).getKeyNode();
                 String theStr = theKeyNode.getValue();
+                SlideBook7Reader.LOGGER.debug("Decode: theStr: {}", theStr);
                 if(theStr.equals("EndClass")) break;
                 if(!theStr.equals("StartClass")) continue;
                 MappingNode theValueMappingNode;
-                        theValueMappingNode = (MappingNode)theValueClassList.get(theClassIndex).getValueNode();
+                theValueMappingNode = (MappingNode)theValueClassList.get(theClassIndex).getValueNode();
                 List<NodeTuple> theValueAttributeList = theValueMappingNode.getValue();
                 for(int theAttrIndex = 0; theAttrIndex < theValueAttributeList.size(); theAttrIndex++)
                 {
                     ScalarNode theAttrKeyNode = (ScalarNode)theValueAttributeList.get(theAttrIndex).getKeyNode();
                     Node theAttrValueNode  =  theValueAttributeList.get(theAttrIndex).getValueNode();
                     String theAttrName = theAttrKeyNode.getValue();
+                    SlideBook7Reader.LOGGER.debug("Decode: theAttrName: {}", theAttrName);
                     Field theField = nameToFieldMap.get(theAttrName);
                     if(theField == null && theAttrIndex > 0)
                     {
@@ -181,60 +419,48 @@ public class SlideBook7Reader  extends FormatReader {
                         }
                         if(theField.getType().isAssignableFrom(theTypeInteger))
                         {
-				//avoid crashes when reading unsigned 32 bit numbers
+                            //avoid crashes when reading unsigned 32 bit numbers
                             try {
-                                Integer theVal = Integer.valueOf(theAttrValue);
+                                Integer theVal = ConvertToInteger(theAttrValue);
                                 theField.set(this,theVal);
-                            } catch (IllegalArgumentException ex) {
-                                SlideBook7Reader.LOGGER.warn(ClassDecoder.class.getName() + ": " + ex.getMessage());
-                            } catch (IllegalAccessException ex) {
-                                SlideBook7Reader.LOGGER.warn(ClassDecoder.class.getName() + ": " + ex.getMessage());
+                            } catch (IllegalArgumentException|IllegalAccessException ex) {
+                                SlideBook7Reader.LOGGER.warn("{}: {}", ClassDecoder.class.getName(), ex.getMessage());
                             }
                         }
                         else if(theField.getType().isAssignableFrom(theTypeDouble))
                         {
                             try {
-                                Double theVal = Double.valueOf(theAttrValue);
+                                Double theVal = ConvertToDouble(theAttrValue);
                                 theField.set(this,theVal);
-                            } catch (IllegalArgumentException ex) {
-                                SlideBook7Reader.LOGGER.warn(ClassDecoder.class.getName() + ": " + ex.getMessage());
-                            } catch (IllegalAccessException ex) {
-                                SlideBook7Reader.LOGGER.warn(ClassDecoder.class.getName() + ": " + ex.getMessage());
+                            } catch (IllegalArgumentException|IllegalAccessException ex) {
+                                SlideBook7Reader.LOGGER.warn("{}: {}", ClassDecoder.class.getName(), ex.getMessage());
                             }
                         }
                         else if(theField.getType().isAssignableFrom(theTypeFloat))
                         {
                             try {
-                                Float theVal = Float.valueOf(theAttrValue);
+                                Float theVal = ConvertToFloat(theAttrValue);
                                 theField.set(this,theVal);
-                            } catch (IllegalArgumentException ex) {
-                                SlideBook7Reader.LOGGER.warn(ClassDecoder.class.getName() + ": " + ex.getMessage());
-                            } catch (IllegalAccessException ex) {
-                                SlideBook7Reader.LOGGER.warn(ClassDecoder.class.getName() + ": " + ex.getMessage());
+                            } catch (IllegalArgumentException|IllegalAccessException ex) {
+                                SlideBook7Reader.LOGGER.warn("{}: {}", ClassDecoder.class.getName(), ex.getMessage());
                             }
                         }
                         else if(theField.getType().isAssignableFrom(theTypeBoolean))
                         {
                             try {
-                                if(theAttrValue.equals("true"))
-                                    theField.set(this,true);
-                                else
-                                    theField.set(this,false);
-                            } catch (IllegalArgumentException ex) {
-                                SlideBook7Reader.LOGGER.warn(ClassDecoder.class.getName() + ": " + ex.getMessage());
-                            } catch (IllegalAccessException ex) {
-                                SlideBook7Reader.LOGGER.warn(ClassDecoder.class.getName() + ": " + ex.getMessage());
+                                Boolean theVal = ConvertToBoolean(theAttrValue);
+                                theField.set(this,theVal);
+                            } catch (IllegalArgumentException|IllegalAccessException ex) {
+                                SlideBook7Reader.LOGGER.warn("{}: {}", ClassDecoder.class.getName(), ex.getMessage());
                             }
                         }
                         else if(theField.getType().isAssignableFrom(theTypeString))
                         {
-                            theAttrValue = RestoreSpecialCharacters(theAttrValue);
+                            String theValue = ConvertToString(theAttrValue,true);
                             try {
-                                theField.set(this,theAttrValue);
-                            } catch (IllegalArgumentException ex) {
-                                SlideBook7Reader.LOGGER.warn(ClassDecoder.class.getName() + ": " + ex.getMessage());
-                            } catch (IllegalAccessException ex) {
-                                SlideBook7Reader.LOGGER.warn(ClassDecoder.class.getName() + ": " + ex.getMessage());
+                                theField.set(this,theValue);
+                            } catch (IllegalArgumentException|IllegalAccessException ex) {
+                                SlideBook7Reader.LOGGER.warn("{}: {}", ClassDecoder.class.getName(), ex.getMessage());
                             }
                         }
                     }
@@ -255,22 +481,21 @@ public class SlideBook7Reader  extends FormatReader {
                                     String theAttrValue = theAttrValueScalarNode.getValue();
                                     if(theListNode == 0)
                                     {
-                                        if(Integer.valueOf(theAttrValue) != theListSize-1)
+                                        Integer theSize = ConvertToInteger(theAttrValue);
+                                        if(theSize != theListSize-1)
                                         {
-                                            SlideBook7Reader.LOGGER.trace("theAttrName: " + theAttrName);
-                                            SlideBook7Reader.LOGGER.trace("theAttrValue: " + theAttrValue);
-                                            SlideBook7Reader.LOGGER.trace("theListSize: " + theListSize);
-                                            SlideBook7Reader.LOGGER.trace("Integer.valueOf(theAttrValue) != theListSize");
+                                            SlideBook7Reader.LOGGER.debug("theAttrName: {}", theAttrName);
+                                            SlideBook7Reader.LOGGER.debug("theAttrValue: {}", theAttrValue);
+                                            SlideBook7Reader.LOGGER.debug("theListSize: {}", theListSize);
+                                            SlideBook7Reader.LOGGER.debug("Integer.valueOf(theAttrValue) != theListSize");
                                         }
                                         continue;
                                     }
-                                    theArray[theListNode-1] = Integer.valueOf(theAttrValue);
+                                    theArray[theListNode-1] = ConvertToInteger(theAttrValue);
                                 }
                                 theField.set(this,theArray);
-                            } catch (IllegalArgumentException ex) {
-                                SlideBook7Reader.LOGGER.warn(ClassDecoder.class.getName() + ": " + ex.getMessage());
-                            } catch (IllegalAccessException ex) {
-                                SlideBook7Reader.LOGGER.warn(ClassDecoder.class.getName() + ": " + ex.getMessage());
+                            } catch (IllegalArgumentException|IllegalAccessException ex) {
+                                SlideBook7Reader.LOGGER.warn("{}: {}", ClassDecoder.class.getName(), ex.getMessage());
                             }
 
                         }
@@ -284,22 +509,21 @@ public class SlideBook7Reader  extends FormatReader {
                                     String theAttrValue = theAttrValueScalarNode.getValue();
                                     if(theListNode == 0)
                                     {
-                                        if(Integer.valueOf(theAttrValue) != theListSize-1)
+                                        Integer theSize = ConvertToInteger(theAttrValue);
+                                        if(theSize != theListSize-1)
                                         {
-                                            SlideBook7Reader.LOGGER.trace("theAttrName: " + theAttrName);
-                                            SlideBook7Reader.LOGGER.trace("theAttrValue: " + theAttrValue);
-                                            SlideBook7Reader.LOGGER.trace("theListSize: " + theListSize);
-                                            SlideBook7Reader.LOGGER.trace("Long.valueOf(theAttrValue) != theListSize");
+                                            SlideBook7Reader.LOGGER.debug("theAttrName: {}", theAttrName);
+                                            SlideBook7Reader.LOGGER.debug("theAttrValue: {}", theAttrValue);
+                                            SlideBook7Reader.LOGGER.debug("theListSize: {}", theListSize);
+                                            SlideBook7Reader.LOGGER.debug("Long.valueOf(theAttrValue) != theListSize");
                                         }
                                         continue;
                                     }
-                                    theArray[theListNode-1] = Long.valueOf(theAttrValue);
+                                    theArray[theListNode-1] = ConvertToLong(theAttrValue);
                                 }
                                 theField.set(this,theArray);
-                            } catch (IllegalArgumentException ex) {
-                                SlideBook7Reader.LOGGER.warn(ClassDecoder.class.getName() + ": " + ex.getMessage());
-                            } catch (IllegalAccessException ex) {
-                                SlideBook7Reader.LOGGER.warn(ClassDecoder.class.getName() + ": " + ex.getMessage());
+                            } catch (IllegalArgumentException|IllegalAccessException ex) {
+                                SlideBook7Reader.LOGGER.warn("{}: {}", ClassDecoder.class.getName(), ex.getMessage());
                             }
 
                         }
@@ -313,20 +537,19 @@ public class SlideBook7Reader  extends FormatReader {
                                     String theAttrValue = theAttrValueScalarNode.getValue();
                                     if(theListNode == 0)
                                     {
-                                        if(Integer.valueOf(theAttrValue) != theListSize-1)
+                                        Integer theSize = ConvertToInteger(theAttrValue);
+                                        if(theSize != theListSize-1)
                                         {
-                                            SlideBook7Reader.LOGGER.trace("Integer.valueOf(theAttrValue) != theListSize");
+                                            SlideBook7Reader.LOGGER.debug("Integer.valueOf(theAttrValue) != theListSize");
                                         }
                                         continue;
                                     }
 
-                                    theArray[theListNode-1] = Float.valueOf(theAttrValue);
+                                    theArray[theListNode-1] = ConvertToFloat(theAttrValue);
                                 }
                                 theField.set(this,theArray);
-                            } catch (IllegalArgumentException ex) {
-                                SlideBook7Reader.LOGGER.warn(ClassDecoder.class.getName() + ": " + ex.getMessage());
-                            } catch (IllegalAccessException ex) {
-                                SlideBook7Reader.LOGGER.warn(ClassDecoder.class.getName() + ": " + ex.getMessage());
+                            } catch (IllegalArgumentException|IllegalAccessException ex) {
+                                SlideBook7Reader.LOGGER.warn("{}: {}", ClassDecoder.class.getName(), ex.getMessage());
                             }
 
                         }
@@ -362,6 +585,7 @@ public class SlideBook7Reader  extends FormatReader {
                         if(theAttrIndex == 0)
                         {
                             if(!theAttrName.equals("ClassName")) break; // error?
+                            SlideBook7Reader.LOGGER.debug("StrIntPair of: theAttrValue: {}", theAttrValue);
                             return new StrIntPair(theAttrValue,theClassIndex);
                         }
                     }
@@ -381,10 +605,13 @@ public class SlideBook7Reader  extends FormatReader {
 
         IntIntPair GetIntegerValue(MappingNode inNode, int inStartIndex,String inKeyname)
         {
+            SlideBook7Reader.LOGGER.debug("GetIntegerValue: inKeyname: {}", inKeyname);
             StrIntPair theStrIntPair = GetStringValue(inNode,inStartIndex,inKeyname,false);
+            SlideBook7Reader.LOGGER.debug("GetIntegerValue: after theStrIntPair.mStr: {}, theStrIntPair.mInt: {} ", theStrIntPair.mStr,  theStrIntPair.mInt);
             if(theStrIntPair.mInt != -1)
             {
-                Integer theVal = Integer.valueOf(theStrIntPair.mStr);
+                Integer theVal = ConvertToInteger(theStrIntPair.mStr);
+                SlideBook7Reader.LOGGER.debug("GetIntegerValue: theVal: {}", theVal);
                 return new IntIntPair(theVal,theStrIntPair.mInt);
             }
             return new IntIntPair(-1,-1);
@@ -396,18 +623,24 @@ public class SlideBook7Reader  extends FormatReader {
             ScalarNode theValueNode;
             String theKey;
             String theValue;
+            SlideBook7Reader.LOGGER.debug("GetStringValue: inStartIndex: {} , inKeyname: {} ", inStartIndex, inKeyname);
+            SlideBook7Reader.LOGGER.debug("GetStringValue: Encoding: {}", encoding);
 
             List<NodeTuple> theValueClassList = inNode.getValue();
+            SlideBook7Reader.LOGGER.debug("GetStringValue: theValueClassList.size(): {}", theValueClassList.size());
             int theNodeIndex;
             for(theNodeIndex = inStartIndex; theNodeIndex < theValueClassList.size(); theNodeIndex++)
             {
+                SlideBook7Reader.LOGGER.debug("GetStringValue: theNodeIndex: {}", theNodeIndex);
                 theKeyNode =  (ScalarNode)theValueClassList.get(theNodeIndex).getKeyNode();
                 theKey = theKeyNode.getValue();
+                SlideBook7Reader.LOGGER.debug("GetStringValue: theKey: {}", theKey);
                 theValueNode =  (ScalarNode)theValueClassList.get(theNodeIndex).getValueNode();
                 theValue = theValueNode.getValue();
                 if(theKey.equals(inKeyname))
                 {
-                    if(inRestoreSpecialValues) theValue = RestoreSpecialCharacters(theValue);
+                    if(inRestoreSpecialValues && isAsciiEncoding()) theValue = RestoreSpecialCharacters(theValue);
+                    SlideBook7Reader.LOGGER.debug("GetStringValue: theValue: {}", theValue);
                     return new StrIntPair(theValue,theNodeIndex+1);
                 }
             }
@@ -448,7 +681,7 @@ public class SlideBook7Reader  extends FormatReader {
             theIntegerArray = new Integer[theStringArray.length];
             for(int theI=0; theI < theStringArray.length; theI++)
             {
-                theIntegerArray[theI] = Integer.valueOf(theStringArray[theI]);
+                theIntegerArray[theI] = ConvertToInteger(theStringArray[theI]);
             }
             return theIntegerArray;
         }
@@ -462,7 +695,7 @@ public class SlideBook7Reader  extends FormatReader {
             theLongArray = new Long[theStringArray.length];
             for(int theI=0; theI < theStringArray.length; theI++)
             {
-                theLongArray[theI] = Long.valueOf(theStringArray[theI]);
+                theLongArray[theI] = ConvertToLong(theStringArray[theI]);
             }
             return theLongArray;
         }
@@ -477,7 +710,7 @@ public class SlideBook7Reader  extends FormatReader {
             theFloatArray = new Float[theStringArray.length];
             for(int theI=0; theI < theStringArray.length; theI++)
             {
-                theFloatArray[theI] = Float.valueOf(theStringArray[theI]);
+                theFloatArray[theI] = ConvertToFloat(theStringArray[theI]);
             }
             return theFloatArray;
         }
@@ -491,7 +724,7 @@ public class SlideBook7Reader  extends FormatReader {
             theDoubleArray = new Double[theStringArray.length];
             for(int theI=0; theI < theStringArray.length; theI++)
             {
-                theDoubleArray[theI] = Double.valueOf(theStringArray[theI]);
+                theDoubleArray[theI] = ConvertToDouble(theStringArray[theI]);
             }
             return theDoubleArray;
         }
@@ -514,13 +747,14 @@ public class SlideBook7Reader  extends FormatReader {
                 String theAttrValue = theAttrValueScalarNode.getValue();
                 if(theListNode == 0 && inFirstIsSize)
                 {
-                    if(Integer.valueOf(theAttrValue) != theListSize)
+                    Integer theSize = ConvertToInteger(theAttrValue);
+                    if(theSize != theListSize)
                     {
                         SlideBook7Reader.LOGGER.debug("GetStringArray: List Size mismatch");
                     }
                     continue;
                 }
-                if(inRestoreSpecialValues) theAttrValue = RestoreSpecialCharacters(theAttrValue);
+                theAttrValue = ConvertToString(theAttrValue,inRestoreSpecialValues);
                 theArray[theListNode-theOff] = theAttrValue;
             }
             return theArray;
@@ -556,7 +790,6 @@ public class SlideBook7Reader  extends FormatReader {
             if(mSlidePath.endsWith(kZSlideSuffix)) mIsCompressed = true;
         }
 
-
         public String GetSlideRootDirectory()
         {
             String theRootDirectory;
@@ -584,10 +817,10 @@ public class SlideBook7Reader  extends FormatReader {
                         @Override
                         public boolean accept(File file) {
                             String thePath = file.getAbsolutePath();
-                            //LOGGER.info("GetListOfImageGroupTitles: file : " + thePath);
+                            //SlideBook7Reader.LOGGER.info("GetListOfImageGroupTitles: file : {}", thePath);
                             if(thePath.endsWith(kBinaryFileSuffix)) return true;
                             if(thePath.endsWith(kZBinaryFileSuffix)) return true;
-                            //LOGGER.info("Not accepted");
+                            //SlideBook7Reader.LOGGER.info("Not accepted");
                             return false;
                         }
                     });
@@ -597,7 +830,7 @@ public class SlideBook7Reader  extends FormatReader {
             });
             if(theDirectories.length == 0)
             {
-                LOGGER.info("GetListOfImageGroupTitles: found no directories");
+                SlideBook7Reader.LOGGER.info("GetListOfImageGroupTitles: found no directories");
                 String [] none = {};
                 return none;
             }
@@ -657,10 +890,10 @@ public class SlideBook7Reader  extends FormatReader {
         GetChannelIndexOfPath(String inPath)
         {
             int thePos = inPath.lastIndexOf("_Ch");
-            SlideBook7Reader.LOGGER.trace("GetChannelIndexOfPath: thePath: " + inPath + " thePos " + thePos);
+            SlideBook7Reader.LOGGER.debug("GetChannelIndexOfPath: thePath: {}, thePos: {}" , inPath , thePos);
             if(thePos == -1) return -1;
             String theDigit = inPath.substring(thePos+3,thePos+4);
-            SlideBook7Reader.LOGGER.trace("GetChannelIndexOfPath: theDigit ",theDigit);
+            SlideBook7Reader.LOGGER.debug("GetChannelIndexOfPath: theDigit: {}", theDigit);
             Integer theChannel = Integer.valueOf(theDigit);
             return theChannel;
         }
@@ -671,7 +904,7 @@ public class SlideBook7Reader  extends FormatReader {
             int thePos = inPath.lastIndexOf("_TP");
             if(thePos == -1) return -1;
             String theDigit = inPath.substring(thePos+3,thePos+3+kNumDigitsInTimepoint);
-            SlideBook7Reader.LOGGER.trace("GetTimepointOfPath: theDigit ",theDigit);
+            SlideBook7Reader.LOGGER.debug("GetTimepointOfPath: theDigit: {}", theDigit);
             Integer theTimepoint = Integer.valueOf(theDigit);
             return theTimepoint;
         }
@@ -710,7 +943,7 @@ public class SlideBook7Reader  extends FormatReader {
         {
             String theImageGroupDirectory =  GetImageGroupDirectory(inTitle);
 
-            LOGGER.trace("getListOfNpyDataFiles: theImageGroupDirectory " + theImageGroupDirectory);
+            SlideBook7Reader.LOGGER.debug("getListOfNpyDataFiles: theImageGroupDirectory: {}", theImageGroupDirectory);
 
             File [] theFiles = new File(theImageGroupDirectory).listFiles(new FileFilter() {
                 @Override
@@ -724,11 +957,11 @@ public class SlideBook7Reader  extends FormatReader {
             });
 
             String []theFilePaths = new String[theFiles.length];
-            LOGGER.trace("getListOfNpyDataFiles: theFiles.length " + theFiles.length);
+            SlideBook7Reader.LOGGER.debug("getListOfNpyDataFiles: theFiles.length: {}", theFiles.length);
             for(int theFil=0;theFil<theFiles.length;theFil++)
             {
                 theFilePaths[theFil] = theFiles[theFil].getAbsolutePath();
-                LOGGER.trace("getListOfNpyDataFiles: theFile " + theFil + theFilePaths[theFil]);
+                SlideBook7Reader.LOGGER.debug("getListOfNpyDataFiles: theIndex: {}, theFilename: {} " , theFil , theFilePaths[theFil]);
             }
 
             return theFilePaths;
@@ -766,18 +999,18 @@ public class SlideBook7Reader  extends FormatReader {
 
                 if(!theEOL)
                 {
-                    LOGGER.trace("No carriage return");
+                    SlideBook7Reader.LOGGER.debug("No carriage return");
                     return false;
                 }
                 short theHeaderLen;
                 mMajorVersion = theBuffer[6];
                 mMinorVersion = theBuffer[7];
                 mCompressionFlag = mMinorVersion;
-                LOGGER.trace("ParseNpyHeader mCompressionFlag "+mCompressionFlag);
+                SlideBook7Reader.LOGGER.debug("ParseNpyHeader mCompressionFlag: {}", mCompressionFlag);
                 theHeaderLen = ByteArrayToShort(theBuffer,8);
-                LOGGER.trace("Header length: " + theHeaderLen);
+                SlideBook7Reader.LOGGER.debug("Header length: {}", theHeaderLen);
                 String theHeader = new String(theBuffer,10,theHeaderLen);
-                LOGGER.trace("Header : " + theHeader);
+                SlideBook7Reader.LOGGER.debug("Header : {}", theHeader);
                 int loc1,loc2;
                 loc1 = theHeader.indexOf("descr") + 9;
                 String theEndianess = theHeader.substring(loc1,loc1+1);
@@ -923,38 +1156,54 @@ public class SlideBook7Reader  extends FormatReader {
             Boolean theResult = false;
 
             // load ImageRecord
-            SlideBook7Reader.LOGGER.trace("CImageGroup: Load");
+            SlideBook7Reader.LOGGER.debug("CImageGroup: Load");
             theResult = LoadImageRecord();
-            SlideBook7Reader.LOGGER.trace("LoadImageRecord: result " + theResult);
+            SlideBook7Reader.LOGGER.debug("LoadImageRecord: result: {}", theResult);
             if(!theResult) return false;
             
             theResult = LoadChannelRecord();
-            SlideBook7Reader.LOGGER.trace("LoadChannelRecord: result " + theResult);
+            SlideBook7Reader.LOGGER.debug("LoadChannelRecord: result: {}", theResult);
             if(!theResult) return false;
-            theResult = LoadMaks();
-            SlideBook7Reader.LOGGER.trace("LoadMaks: result " + theResult);
+            theResult = LoadMask();
+            SlideBook7Reader.LOGGER.debug("LoadMaks: result: {}", theResult);
             if(!theResult) return false;
             theResult = LoadAnnotations();
-            SlideBook7Reader.LOGGER.trace("LoadAnnotations: result " + theResult);
+            SlideBook7Reader.LOGGER.debug("LoadAnnotations: result: {}", theResult);
             if(!theResult) return false;
             theResult = LoadElapsedTimes();
-            SlideBook7Reader.LOGGER.trace("LoadElapsedTimes: result " + theResult);
+            SlideBook7Reader.LOGGER.debug("LoadElapsedTimes: result: {}", theResult);
             if(!theResult) return false;
             theResult = LoadSAPositions();
-            SlideBook7Reader.LOGGER.trace("LoadSAPositions: result " + theResult);
+            SlideBook7Reader.LOGGER.debug("LoadSAPositions: result: {}", theResult);
             if(!theResult) return false;
             theResult = LoadStagePosition();
-            SlideBook7Reader.LOGGER.trace("LoadStagePosition: result " + theResult);
+            SlideBook7Reader.LOGGER.debug("LoadStagePosition: result: {}", theResult);
             if(!theResult) return false;
             theResult = LoadAuxData();
-            SlideBook7Reader.LOGGER.trace("LoadAuxData: result " + theResult);
+            SlideBook7Reader.LOGGER.debug("LoadAuxData: result: {}", theResult);
             if(!theResult) return false;
 
             return true;
         }
 
+        public boolean resetEncoding(String thePath, String type) {
+          encoding = SlideBook7Reader.ENCODING_ASCII;
+          // check Encoding type
+          try
+          {
+              DetectYamlEncoding(thePath);
+          }
+          catch (Exception e) {
+              SlideBook7Reader.LOGGER.debug(type + ": Exception loading error", e);
+              return false;
+          }
+          return true;
+        }
+
         public Boolean LoadImageRecord()
         {
+            encoding = SlideBook7Reader.ENCODING_ASCII;
+
             try (InputStream inputStream = new FileInputStream(mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kImageRecordFilename); 
                 Reader inputStreamReader = new InputStreamReader(inputStream);) {
                 Yaml yaml = new Yaml();
@@ -962,19 +1211,18 @@ public class SlideBook7Reader  extends FormatReader {
 
                 mImageRecord = new CImageRecord70();
                 int theLastIndex = mImageRecord.Decode(theNode);
-                LOGGER.trace("LoadImageRecord: theLastIndex " + theLastIndex);
+                SlideBook7Reader.LOGGER.debug("LoadImageRecord: theLastIndex: {}", theLastIndex);
 
                 // verify correct number of timepoints/channels in image record
                 if(!CountImageDataFiles())
                 {
-                  LOGGER.trace("CountImageDataFiles: Did not succeed " );
+                  SlideBook7Reader.LOGGER.debug("CountImageDataFiles: Did not succeed " );
                   return false;
                 }
-                LOGGER.trace("CountImageDataFiles: OK " );
+                SlideBook7Reader.LOGGER.debug("CountImageDataFiles: OK " );
 
             } catch (IOException e) {
-
-                e.printStackTrace();
+                SlideBook7Reader.LOGGER.debug("", e);
             }
 
             return true;
@@ -999,12 +1247,22 @@ public class SlideBook7Reader  extends FormatReader {
             return -1;
         }
 
+        public MappingNode getMappingNode(String thePath, Reader inputStreamReader) {
+          // making sure that the yaml code limit is big enough for this file
+          File fil = new File(thePath);
+          long length = fil.length();
+          LoaderOptions loadingConfig = new LoaderOptions();
+          loadingConfig.setCodePointLimit((int) length + 10000);
+          Yaml yaml = new Yaml(loadingConfig);
+          return (MappingNode) yaml.compose(inputStreamReader);
+        }
+
         public Boolean CountImageDataFiles()
         {
             String [] theImageFileNames = mFile.GetListOfImageDataFiles(mImageTitle);
-            LOGGER.trace("CountImageDataFiles: theImageFileNames.length " + theImageFileNames.length);
-            LOGGER.trace("CountImageDataFiles: mImageRecord.mNumChannels " + mImageRecord.mNumChannels);
-            LOGGER.trace("CountImageDataFiles: mImageRecord.mNumTimepoints " + mImageRecord.mNumTimepoints);
+            SlideBook7Reader.LOGGER.debug("CountImageDataFiles: theImageFileNames.length: {}", theImageFileNames.length);
+            SlideBook7Reader.LOGGER.debug("CountImageDataFiles: mImageRecord.mNumChannels: {}", mImageRecord.mNumChannels);
+            SlideBook7Reader.LOGGER.debug("CountImageDataFiles: mImageRecord.mNumTimepoints: {}", mImageRecord.mNumTimepoints);
             if(theImageFileNames.length == mImageRecord.mNumChannels*mImageRecord.mNumTimepoints) return true; // all in order
 
             // check for single file containing multi time points
@@ -1017,8 +1275,7 @@ public class SlideBook7Reader  extends FormatReader {
                     try {
                         theShapeTP = IsSFMT(theImageFileNames[theFile]);
                     } catch (IOException e) {
-
-                        e.printStackTrace();
+                      SlideBook7Reader.LOGGER.debug("", e);
                     }
                     if(theShapeTP < 0) continue;
                     // we are using min in case a channel has less timepoints than another one (crashed between channels)
@@ -1034,16 +1291,16 @@ public class SlideBook7Reader  extends FormatReader {
             Integer theMaxTimepoint = 0;
             for(int theFileIndex = 0;  theFileIndex < theImageFileNames.length; theFileIndex++)
             {
-                LOGGER.trace("CountImageDataFiles: theFileIndex: "+ theFileIndex + " " + theImageFileNames[theFileIndex] );
+                SlideBook7Reader.LOGGER.debug("CountImageDataFiles: theFileIndex: {}, theFilename: {} ", theFileIndex , theImageFileNames[theFileIndex] );
                 Integer theChannel = mFile.GetChannelIndexOfPath(theImageFileNames[theFileIndex]);
                 Integer theTimepoint = mFile.GetTimepointOfPath(theImageFileNames[theFileIndex]);
                 theMaxChannel = max(theMaxChannel,theChannel+1);
                 theMaxTimepoint = max(theMaxTimepoint,theTimepoint+1);
             }
-            LOGGER.trace("CountImageDataFiles: theMaxChannel + theMaxTimepoint " + theMaxChannel + " " + theMaxTimepoint);
+            SlideBook7Reader.LOGGER.debug("CountImageDataFiles: theMaxChannel: {}, theMaxTimepoint: {}", theMaxChannel , theMaxTimepoint);
             if(theMaxChannel == 0 || theMaxTimepoint ==0)
             {
-                LOGGER.trace("CountImageDataFiles: theMaxChannel + theMaxTimepoint " + theMaxChannel + theMaxTimepoint);
+                SlideBook7Reader.LOGGER.warn("CountImageDataFiles: theMaxChannel: {}, theMaxTimepoint: {}", theMaxChannel , theMaxTimepoint);
                 //error
                 return false;
             }
@@ -1055,23 +1312,22 @@ public class SlideBook7Reader  extends FormatReader {
             {
                 mImageDataList.add(new CImageData());
             }
-            LOGGER.trace("CountImageDataFiles: mImageDataList.length " + mImageDataList.size());
+            SlideBook7Reader.LOGGER.debug("CountImageDataFiles: mImageDataList.length: {}", mImageDataList.size());
             return true;
 
         }
 
         public Boolean LoadChannelRecord() 
         {
-            try (InputStream inputStream = new FileInputStream(mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kChannelRecordFilename);
+            String thePath = mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kChannelRecordFilename;
+            boolean loaded = resetEncoding(thePath, "LoadChannelRecord");
+            if (!loaded) {
+              return false;
+            }
+
+            try (InputStream inputStream = new FileInputStream(thePath);
                 Reader inputStreamReader = new InputStreamReader(inputStream);) {
-                // making sure that the yaml code limit is big enough for this file
-                String thePath = mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kChannelRecordFilename;
-                File fil = new File(thePath);
-                long length = fil.length();
-                LoaderOptions loadingConfig = new LoaderOptions();
-                loadingConfig.setCodePointLimit((int)length + 10000);
-                Yaml yaml = new Yaml(loadingConfig);
-                MappingNode theNode = (MappingNode)yaml.compose(inputStreamReader);
+                MappingNode theNode = getMappingNode(thePath, inputStreamReader);
                 int theLastIndex = 0;
                 StrIntPair thePair;
 
@@ -1098,7 +1354,7 @@ public class SlideBook7Reader  extends FormatReader {
 
 
                     theLastIndex = theChannelRecord.Decode(theNode,theLastIndex);
-                    LOGGER.trace("theLastIndex: " + theLastIndex);
+                    SlideBook7Reader.LOGGER.debug("theLastIndex: {}", theLastIndex);
                     for(;;)
                     {
                         thePair = FindNextClass(theNode,theLastIndex);
@@ -1145,23 +1401,22 @@ public class SlideBook7Reader  extends FormatReader {
                     }
                 }
             } catch (IOException e) {
-                e.printStackTrace();
+                SlideBook7Reader.LOGGER.debug("", e);
             }
             return true;
         }
 
-        public Boolean LoadMaks()
+        public Boolean LoadMask()
         {
-            try (InputStream inputStream = new FileInputStream(mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kMaskRecordFilename);
+            String thePath = mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kMaskRecordFilename;
+            boolean loaded = resetEncoding(thePath, "LoadMask");
+            if (!loaded) {
+              return false;
+            }
+
+            try (InputStream inputStream = new FileInputStream(thePath);
                 Reader inputStreamReader = new InputStreamReader(inputStream);) {
-                // making sure that the yaml code limit is big enough for this file
-                String thePath = mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kMaskRecordFilename;
-                File fil = new File(thePath);
-                long length = fil.length();
-                LoaderOptions loadingConfig = new LoaderOptions();
-                loadingConfig.setCodePointLimit((int)length + 10000);
-                Yaml yaml = new Yaml(loadingConfig);
-                MappingNode theNode = (MappingNode)yaml.compose(inputStreamReader);
+                MappingNode theNode = getMappingNode(thePath, inputStreamReader);
                 int theLastIndex = 0;
                 List<NodeTuple> theValueClassList = theNode.getValue();
                 ScalarNode theKeyNode;
@@ -1176,7 +1431,8 @@ public class SlideBook7Reader  extends FormatReader {
                 {
                     theValueNode =  (ScalarNode)theValueClassList.get(theLastIndex).getValueNode();
                     theValue = theValueNode.getValue();
-                    Integer theNumMasks = Integer.valueOf(theValue);
+                    Integer theNumMasks = ConvertToInteger(theValue);
+                    SlideBook7Reader.LOGGER.debug("LoadMask: theNumMasks: {}", theNumMasks);
                     mMaskRecordList = new ArrayList<CMaskRecord70>();
                     if(theNumMasks > 0)
                     {
@@ -1219,24 +1475,27 @@ public class SlideBook7Reader  extends FormatReader {
                     }
                 }
             } catch (IOException e) {
-
-                e.printStackTrace();
+                SlideBook7Reader.LOGGER.debug("", e);
             }
             return true;
-        } 
+        }
 
         public Boolean LoadAnnotations()
         {
-            try (InputStream inputStream = new FileInputStream(mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kAnnotationRecordFilename);
-                Reader inputStreamReader = new InputStreamReader(inputStream);) {
-                // making sure that the yaml code limit is big enough for this file
-                String thePath = mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kAnnotationRecordFilename;
-                File fil = new File(thePath);
-                long length = fil.length();
-                LoaderOptions loadingConfig = new LoaderOptions();
-                loadingConfig.setCodePointLimit((int)length + 10000);
-                Yaml yaml = new Yaml(loadingConfig);
-                MappingNode theNode = (MappingNode)yaml.compose(inputStreamReader);
+            String thePath = mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kAnnotationRecordFilename;
+
+            // so we will not abort when SlideBook outputted .bin files, just a few RC's
+            if(!exists(thePath)) return true;
+
+            boolean loaded = resetEncoding(thePath, "LoadAnnotations");
+            if (!loaded) {
+              return false;
+            }
+
+            try (InputStream inputStream = new FileInputStream(thePath); Reader inputStreamReader = new InputStreamReader(inputStream);)
+            {
+                MappingNode theNode = getMappingNode(thePath, inputStreamReader);
+
                 int theLastIndex = 0;
                 CDataTableHeaderRecord70 theDataTableHeaderRecord70 = new CDataTableHeaderRecord70();
                 theLastIndex = theDataTableHeaderRecord70.Decode(theNode);
@@ -1246,18 +1505,27 @@ public class SlideBook7Reader  extends FormatReader {
                     IntIntPair theIIPair = GetIntegerValue(theNode,theLastIndex,"theTimepointIndex");
                     theLastIndex = theIIPair.mInt2;
                     if(theLastIndex < 0) break;
+                    int theTimepointIndex = theIIPair.mInt1;
+                    SlideBook7Reader.LOGGER.debug("theTimepointIndex the value: {}",theTimepointIndex);
 
                     CAnnotations theAnno = new CAnnotations();
 
-                    theIIPair = GetIntegerValue(theNode,theLastIndex,"theCubeAnnotation70ListSize");
-                    Integer theCubeAnnotation70ListSize = theIIPair.mInt1;
-                    theLastIndex = theIIPair.mInt2;
-
-                    for(int theAnnotationIndex = 0;theAnnotationIndex < theCubeAnnotation70ListSize;theAnnotationIndex++)
+                    List<NodeTuple> theValueClassList = theNode.getValue();
+                    ScalarNode theKeyNode =  (ScalarNode)theValueClassList.get(theLastIndex).getKeyNode();
+                    String theKey = theKeyNode.getValue();
+                    if ("theCubeAnnotation70ListSize".equals(theKey))
                     {
-                        CCubeAnnotation70 theCubeAnnotation70 = new CCubeAnnotation70();
-                        theLastIndex = theCubeAnnotation70.Decode(theNode,theLastIndex);
-                        theAnno.mCubeAnnotationList.add(theCubeAnnotation70);
+                        theIIPair = GetIntegerValue(theNode,theLastIndex,"theCubeAnnotation70ListSize");
+                        SlideBook7Reader.LOGGER.debug("theCubeAnnotation70ListSize: {}", theIIPair.mInt1);
+                        Integer theCubeAnnotation70ListSize = theIIPair.mInt1;
+                        theLastIndex = theIIPair.mInt2;
+
+                        for(int theAnnotationIndex = 0;theAnnotationIndex < theCubeAnnotation70ListSize;theAnnotationIndex++)
+                        {
+                            CCubeAnnotation70 theCubeAnnotation70 = new CCubeAnnotation70();
+                            theLastIndex = theCubeAnnotation70.Decode(theNode,theLastIndex);
+                            theAnno.mCubeAnnotationList.add(theCubeAnnotation70);
+                        }
                     }
 
                     theIIPair = GetIntegerValue(theNode,theLastIndex,"theAnnotation70ListSize");
@@ -1293,13 +1561,8 @@ public class SlideBook7Reader  extends FormatReader {
 
                 }
 
-            } catch (FileNotFoundException e) {
-                SlideBook7Reader.LOGGER.trace("LoadAnnotations: FileNotFoundException loading error: " + e.getMessage());
-                e.printStackTrace();
-                return false;
             } catch (Exception e) {
-                SlideBook7Reader.LOGGER.trace("LoadAnnotations: Exception loading error: " + e.getMessage());
-                e.printStackTrace();
+                SlideBook7Reader.LOGGER.debug("LoadAnnotations: " + e.getClass().getName() + " loading error", e);
                 return false;
             }
 
@@ -1308,16 +1571,16 @@ public class SlideBook7Reader  extends FormatReader {
 
         public Boolean LoadElapsedTimes()
         {
-            try (InputStream inputStream = new FileInputStream(mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kElapsedTimesFilename);
+            String thePath = mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kElapsedTimesFilename;
+
+            boolean loaded = resetEncoding(thePath, "LoadElapsedTimes");
+            if (!loaded) {
+              return false;
+            }
+
+            try (InputStream inputStream = new FileInputStream(thePath);
                 Reader inputStreamReader = new InputStreamReader(inputStream);) {
-                // making sure that the yaml code limit is big enough for this file
-                String thePath = mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kElapsedTimesFilename;
-                File fil = new File(thePath);
-                long length = fil.length();
-                LoaderOptions loadingConfig = new LoaderOptions();
-                loadingConfig.setCodePointLimit((int)length + 10000);
-                Yaml yaml = new Yaml(loadingConfig);
-                MappingNode theNode = (MappingNode)yaml.compose(inputStreamReader);
+                MappingNode theNode = getMappingNode(thePath, inputStreamReader);
                 ScalarNode theKeyNode;
                 Node theCurrentNode;
                 String theKey;
@@ -1330,24 +1593,22 @@ public class SlideBook7Reader  extends FormatReader {
                 theCurrentNode =  theValueClassList.get(theLastIndex).getValueNode();
                 mElapsedTimes = GetIntegerArray(theCurrentNode,"theElapsedTimesVector",true);
             } catch (IOException e) {
-
-                e.printStackTrace();
+                SlideBook7Reader.LOGGER.debug("", e);
             }
             return true;
         }
 
         public Boolean LoadSAPositions()
         {
-            try (InputStream inputStream = new FileInputStream(mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kSAPositionDataFilename);
+            String thePath = mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kSAPositionDataFilename;
+            boolean loaded = resetEncoding(thePath, "LoadSAPositions");
+            if (!loaded) {
+              return false;
+            }
+
+            try (InputStream inputStream = new FileInputStream(thePath);
                 Reader inputStreamReader = new InputStreamReader(inputStream);) {
-                // making sure that the yaml code limit is big enough for this file
-                String thePath = mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kSAPositionDataFilename;
-                File fil = new File(thePath);
-                long length = fil.length();
-                LoaderOptions loadingConfig = new LoaderOptions();
-                loadingConfig.setCodePointLimit((int)length + 10000);
-                Yaml yaml = new Yaml(loadingConfig);
-                MappingNode theNode = (MappingNode)yaml.compose(inputStreamReader);
+                MappingNode theNode = getMappingNode(thePath, inputStreamReader);
                 ScalarNode theKeyNode;
                 Node theCurrentNode;
                 String theKey;
@@ -1371,24 +1632,22 @@ public class SlideBook7Reader  extends FormatReader {
                     theLastIndex++;
                 }
             } catch (IOException e) {
-
-                e.printStackTrace();
+                SlideBook7Reader.LOGGER.debug("", e);
             }
             return true;
         }
 
         public Boolean LoadStagePosition()
         {
-            try (InputStream inputStream = new FileInputStream(mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kStagePositionDataFilename);
+            String thePath = mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kStagePositionDataFilename;
+            boolean loaded = resetEncoding(thePath, "LoadStagePosition");
+            if (!loaded) {
+              return false;
+            }
+
+            try (InputStream inputStream = new FileInputStream(thePath);
                 Reader inputStreamReader = new InputStreamReader(inputStream);) {
-                // making sure that the yaml code limit is big enough for this file
-                String thePath = mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kStagePositionDataFilename;
-                File fil = new File(thePath);
-                long length = fil.length();
-                LoaderOptions loadingConfig = new LoaderOptions();
-                loadingConfig.setCodePointLimit((int)length + 10000);
-                Yaml yaml = new Yaml(loadingConfig);
-                MappingNode theNode = (MappingNode)yaml.compose(inputStreamReader);
+                MappingNode theNode = getMappingNode(thePath, inputStreamReader);
                 ScalarNode theKeyNode;
                 Node theCurrentNode;
                 String theKey;
@@ -1416,24 +1675,21 @@ public class SlideBook7Reader  extends FormatReader {
 
                 theLastIndex++;
             } catch (IOException e) {
-
-                e.printStackTrace();
+                SlideBook7Reader.LOGGER.debug("", e);
             }
             return true;
         }
         public Boolean LoadAuxData()
         {
-            try (InputStream inputStream = new FileInputStream(mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kAuxDataFilename);
+            String thePath = mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kAuxDataFilename;
+            boolean loaded = resetEncoding(thePath, "LoadAuxData");
+            if (!loaded) {
+              return false;
+            }
+
+            try (InputStream inputStream = new FileInputStream(thePath);
                 Reader inputStreamReader = new InputStreamReader(inputStream);) {
-                // making sure that the yaml code limit is big enough for this file
-                String thePath = mFile.GetImageGroupDirectory(mImageTitle) + CSBFile70.kAuxDataFilename;
-                File fil = new File(thePath);
-                long length = fil.length();
-                LoaderOptions loadingConfig = new LoaderOptions();
-                loadingConfig.setCodePointLimit((int)length + 10000);
-                Yaml yaml = new Yaml(loadingConfig);
-                //Yaml yaml = new Yaml();
-                MappingNode theNode = (MappingNode)yaml.compose(inputStreamReader);
+                MappingNode theNode = getMappingNode(thePath, inputStreamReader);
                 ScalarNode theKeyNode;
                 Node theCurrentNode;
                 String theKey;
@@ -1571,7 +1827,7 @@ public class SlideBook7Reader  extends FormatReader {
                     mAuxXmlDataList.add(theAux);
                 }
             } catch (IOException e) {
-                e.printStackTrace();
+                SlideBook7Reader.LOGGER.debug("", e);
             }
         return true;
         }
@@ -1601,18 +1857,18 @@ public class SlideBook7Reader  extends FormatReader {
             int theNumStagePositions = mStagePositions.size();
             if(theNumStagePositions <= 1) return 1;
             CSBPoint <Float> thePoint0 = mStagePositions.get(0);
-            SlideBook7Reader.LOGGER.trace("GetNumPositions: thePoint0 mX=" + thePoint0.mX + ", mY=" + thePoint0.mY);
+            SlideBook7Reader.LOGGER.debug("GetNumPositions: thePoint0 mX: {}, mY {}", thePoint0.mX, thePoint0.mY);
             int theNumUniquePositions = 1;
             for(int thePosition = 1; thePosition < theNumStagePositions; thePosition++)
             {
                 CSBPoint <Float> thePoint1 = mStagePositions.get(thePosition);
-                SlideBook7Reader.LOGGER.trace("GetNumPositions: thePoint1 mX=" + thePoint1.mX + ", mY=" + thePoint1.mY);
+                SlideBook7Reader.LOGGER.debug("GetNumPositions: thePoint1 mX: {}, mY {}", thePoint1.mX, thePoint1.mY);
                 if(thePoint0.mX.equals(thePoint1.mX) &&
                    thePoint0.mY.equals(thePoint1.mY)) break;
 
                 theNumUniquePositions++;
             }
-            SlideBook7Reader.LOGGER.trace("GetNumPositions: theNumUniquePositions=" + theNumUniquePositions);
+            SlideBook7Reader.LOGGER.debug("GetNumPositions: theNumUniquePositions={}", theNumUniquePositions);
 
             return theNumUniquePositions;
         }
@@ -1669,7 +1925,7 @@ public class SlideBook7Reader  extends FormatReader {
         
         public float GetInterplaneSpacing()
         {
-            return mChannelRecordList.get(0).mExposureRecord.mInterplaneSpacing;
+            return Math.abs(mChannelRecordList.get(0).mExposureRecord.mInterplaneSpacing);
         }
 
         public int GetExposureTime(int inChannel)
@@ -1724,7 +1980,7 @@ public class SlideBook7Reader  extends FormatReader {
         public Integer mSequenceId; // path id
         public Integer mObjectId; // mask or submask id
         public Integer mDependencyRef; // association with object dependencies
-        public Integer mVersion;		// Identifies the version of the structure
+        public Integer mVersion;    // Identifies the version of the structure
         public Integer mByteOrdering;
         public CSBPoint <Double> mFieldOffsetMicrons;
         public Double mFieldMicronsPerPixel;
@@ -1750,15 +2006,15 @@ public class SlideBook7Reader  extends FormatReader {
         @Override
         protected void DecodeUnknownString(String inUnknownString, Node inAttrValueNode)
         {
-            LOGGER.trace("inUnknownString: "+inUnknownString);
+            SlideBook7Reader.LOGGER.debug("inUnknownString: {}",inUnknownString);
             if(inAttrValueNode  instanceof ScalarNode)
             {
                 ScalarNode theAttrValueScalarNode = (ScalarNode)inAttrValueNode ;
                 String theAttrValue = theAttrValueScalarNode.getValue();
-                if(inUnknownString.equals("mStageOffsetMicrons.mX")) mStageOffsetMicrons.mX = Double.valueOf(theAttrValue);
-                else if(inUnknownString.equals("mStageOffsetMicrons.mY")) mStageOffsetMicrons.mY = Double.valueOf(theAttrValue);
-                else if(inUnknownString.equals("mFieldOffsetMicrons.mX")) mFieldOffsetMicrons.mX = Double.valueOf(theAttrValue);
-                else if(inUnknownString.equals("mFieldOffsetMicrons.mY")) mFieldOffsetMicrons.mY = Double.valueOf(theAttrValue);
+                if(inUnknownString.equals("mStageOffsetMicrons.mX")) mStageOffsetMicrons.mX = ConvertToDouble(theAttrValue);
+                else if(inUnknownString.equals("mStageOffsetMicrons.mY")) mStageOffsetMicrons.mY = ConvertToDouble(theAttrValue);
+                else if(inUnknownString.equals("mFieldOffsetMicrons.mX")) mFieldOffsetMicrons.mX = ConvertToDouble(theAttrValue);
+                else if(inUnknownString.equals("mFieldOffsetMicrons.mY")) mFieldOffsetMicrons.mY = ConvertToDouble(theAttrValue);
             }
             else if(inAttrValueNode  instanceof SequenceNode)
             {
@@ -1804,11 +2060,11 @@ public class SlideBook7Reader  extends FormatReader {
         public Integer mStructVersion;
         public Integer mByteOrdering;
         public Integer mStructLen;
-        public Integer mNumPlanes;	
+        public Integer mNumPlanes;  
         public Integer mNumManip;
         public Long mManipPtr;
         public Integer mDataType;
-        public Long mDataTablePtr;	
+        public Long mDataTablePtr;  
         public Long mHistogramTablePtr;
         public Long mHistogramSummaryPtr;
 
@@ -1905,12 +2161,12 @@ public class SlideBook7Reader  extends FormatReader {
         public Integer mXFactor;
         public Integer mYFactor;
         public Integer mNumPlanes;
-        public Integer mNuTSACSampleSize;	// number of planes per sample in a SA sweep.
-        public Boolean mScanning;		// was this taken using a scanning system (e.g., Vivo 2-Photon)?
+        public Integer mNuTSACSampleSize;  // number of planes per sample in a SA sweep.
+        public Boolean mScanning;    // was this taken using a scanning system (e.g., Vivo 2-Photon)?
         public Float mInterplaneSpacing;
         public Float mInitialOffset;
         public Integer mTimeLapseInterval;
-        public Integer mCaptureSetId;	// unique capture id
+        public Integer mCaptureSetId;  // unique capture id
         public Float mXStartPosition;
         public Float mYStartPosition;
         public Float mZStartPosition;
@@ -2034,7 +2290,7 @@ public class SlideBook7Reader  extends FormatReader {
         public Integer mStructID;
         public Integer mStructVersion;
         public Integer mByteOrdering;
-        public Integer mStructLen;		// 256 bytes + variable vector of mDataBlockSize bytes (should be less than 64KB)
+        public Integer mStructLen;    // 256 bytes + variable vector of mDataBlockSize bytes (should be less than 64KB)
         public Integer mMin;
         public Integer mMax;
         public Float mMean; // 4-byte float for 'mean' is same as return of CImageSet::ComputeStDev
@@ -2356,7 +2612,7 @@ public class SlideBook7Reader  extends FormatReader {
         public void ReadDictionary(RandomAccessInputStream inStream) throws IOException
         {
 
-            LOGGER.trace("ReadDictionary mDictionaryPosition "+mDictionaryPosition);
+            SlideBook7Reader.LOGGER.debug("ReadDictionary mDictionaryPosition: {}", mDictionaryPosition);
             inStream.seek(mDictionaryPosition);
             inStream.read(mBlockDictionary,0,(int)mNumBlocks*mBlockDictionarySize);
 
@@ -2384,33 +2640,33 @@ public class SlideBook7Reader  extends FormatReader {
         {
             if(inBlock == 0)
                 return mDataPosition;
-            LOGGER.trace("GetDataOffsetForBlock inBlock "+inBlock);
+            SlideBook7Reader.LOGGER.debug("GetDataOffsetForBlock inBlock: {}", inBlock);
             long thePos = convertToLong(mBlockDictionary,(inBlock-1)*mBlockDictionarySize);
-            LOGGER.trace("GetDataOffsetForBlock thePos "+thePos);
+            SlideBook7Reader.LOGGER.debug("GetDataOffsetForBlock thePos: {}", thePos);
             long theLen = convertToLong(mBlockDictionary,(inBlock-1)*mBlockDictionarySize+8);
-            LOGGER.trace("GetDataOffsetForBlock theLen "+theLen);
+            SlideBook7Reader.LOGGER.debug("GetDataOffsetForBlock theLen: {}", theLen);
 
             return thePos + theLen;
         }
 
         public long GetDataSizeForBlock(int inBlock)
         {
-            LOGGER.trace("GetDataOffsetForBlock inBlock "+inBlock);
+            SlideBook7Reader.LOGGER.debug("GetDataOffsetForBlock inBlock: {}", inBlock);
             long theLen = convertToLong(mBlockDictionary,inBlock*mBlockDictionarySize+8);
-            LOGGER.trace("GetDataOffsetForBlock theLen "+theLen);
+            SlideBook7Reader.LOGGER.debug("GetDataOffsetForBlock theLen: {}", theLen);
             return theLen;
         }
 
         public byte[] DecompressBuffer(byte [] inBuffer)throws FormatException, IOException
         {
-            LOGGER.trace("DecompressBuffer inBuffer.length "+inBuffer.length);
+            SlideBook7Reader.LOGGER.debug("DecompressBuffer: inBuffer.length: {}", inBuffer.length);
             if(mAlgorythm == eCompressionZstd)
             {
 
                 for(int i=0;i<10;i++)
-                    LOGGER.trace("i "+i+" val "+inBuffer[i]);
+                    SlideBook7Reader.LOGGER.debug("i: {},  val: {}",i, inBuffer[i]);
                 byte [] theDecompressedBuf = new ZstdCodec().decompress(inBuffer);
-                LOGGER.trace("DecompressBuffer theDecompressedBuf.length "+theDecompressedBuf.length);
+                SlideBook7Reader.LOGGER.debug("DecompressBuffer: theDecompressedBuf.length: {}", theDecompressedBuf.length);
                 return theDecompressedBuf;
             }
             else
@@ -2426,9 +2682,9 @@ public class SlideBook7Reader  extends FormatReader {
                 ReadDictionary(inStream);
             
             long theDataPos = GetDataOffsetForBlock(inBlock);
-            LOGGER.trace("ReadData theDataPos "+theDataPos);
+            SlideBook7Reader.LOGGER.debug("ReadData: theDataPos: {}", theDataPos);
             long theCompressedLengthBY = GetDataSizeForBlock(inBlock);
-            LOGGER.trace("ReadData theCompressedLengthBY "+theCompressedLengthBY);
+            SlideBook7Reader.LOGGER.debug("ReadData: theCompressedLengthBY: {}", theCompressedLengthBY);
 
             inStream.seek(theDataPos);
 
@@ -2444,16 +2700,16 @@ public class SlideBook7Reader  extends FormatReader {
             if(theUncompressedBuf.length != mNumX * mNumY *mUint16Size)
             {
                 //throw NameError("Error in decoding")
-                LOGGER.error("ReadData, Uncompress wrong size: "+theUncompressedBuf.length+" should be: "+mNumX * mNumY *mUint16Size);
+                SlideBook7Reader.LOGGER.error("ReadData, Uncompress wrong size: {}, should be: {}", theUncompressedBuf.length, mNumX * mNumY *mUint16Size);
             }
             else
-                LOGGER.trace("ReadData, Uncompress size: "+theUncompressedBuf.length);
+                SlideBook7Reader.LOGGER.debug("ReadData, Uncompress size: {}", theUncompressedBuf.length);
 
             return theUncompressedBuf;
         }
     }
 
-    class DataLoader {
+    class DataLoader implements Closeable {
         public String mSlidePath;
         public String mErrorMessage;
         public CSBFile70 mFile;
@@ -2479,7 +2735,7 @@ public class SlideBook7Reader  extends FormatReader {
         {
             try {
                 Boolean theResult = ReadSld();
-                LOGGER.trace("LoadMetadata: ReadSld result: " + theResult);
+                SlideBook7Reader.LOGGER.debug("LoadMetadata: ReadSld result: {}", theResult);
                 if(!theResult) return false;
 
                 // get list of image directories
@@ -2488,12 +2744,12 @@ public class SlideBook7Reader  extends FormatReader {
                 {
                     CImageGroup theImageGroup = new CImageGroup(mFile,theImageTitles[theImageGroupIndex]);
                     theResult = theImageGroup.Load();
-                    LOGGER.trace("LoadMetadata: theImageGroupIndex: " + theImageGroupIndex + "Load:  result: " + theResult);
+                    SlideBook7Reader.LOGGER.debug("LoadMetadata: theImageGroupIndex: {}, theResult: {} ",theImageGroupIndex, theResult);
                     if(theResult) mCImageGroupList.add(theImageGroup);
                 }
                 return true;
             } catch (Exception e) {
-                LOGGER.warn("Could not load file: " + mSlidePath, e);
+                SlideBook7Reader.LOGGER.warn("Could not load file: " + mSlidePath, e);
                 return false;
             }
         }
@@ -2504,7 +2760,7 @@ public class SlideBook7Reader  extends FormatReader {
               Reader inputStreamReader = new InputStreamReader(inputStream)) {
                 mSlideRecord = new CSlideRecord70();
                 inputStream.close();
-                SlideBook7Reader.LOGGER.trace("ReadSld(): mByteOrdering: " + mSlideRecord.mByteOrdering);
+                SlideBook7Reader.LOGGER.debug("ReadSld(): mByteOrdering: {}", mSlideRecord.mByteOrdering);
                 return true;
             } catch (final ReaderException e) {
                 mErrorMessage += "Could not decode file: " + mSlidePath;
@@ -2517,18 +2773,6 @@ public class SlideBook7Reader  extends FormatReader {
             }
         }
 
-        public Boolean ReadSld(InputStream inInputStream) throws FileNotFoundException
-        {
-            mSlideRecord = new CSlideRecord70();
-            try {
-                SlideBook7Reader.LOGGER.trace("ReadSld(stream): mByteOrdering: " + mSlideRecord.mByteOrdering);
-                return true;
-            } catch (Exception e) {
-                mErrorMessage += "Could not load file: " + mSlidePath;
-                SlideBook7Reader.LOGGER.error("ReadSld(): " + mErrorMessage, e);
-                return false;
-            }
-        }
         public int GetNumCaptures()
         {
             return mCImageGroupList.size();
@@ -2541,10 +2785,10 @@ public class SlideBook7Reader  extends FormatReader {
         public boolean ReadPlane(int inCaptureId, byte[] ouBuf,
             int inPositionIndex, int inTimepointIndex, int inZPlaneIndex, int inChannelIndex) throws IOException
         {
-            SlideBook7Reader.LOGGER.trace("ReadPlane: inPositionIndex: " + inPositionIndex);
-            SlideBook7Reader.LOGGER.trace("ReadPlane: inTimepointIndex: " + inTimepointIndex);
-            SlideBook7Reader.LOGGER.trace("ReadPlane: inZPlaneIndex: " + inZPlaneIndex);
-            SlideBook7Reader.LOGGER.trace("ReadPlane: inChannelIndex: " + inChannelIndex);
+            SlideBook7Reader.LOGGER.debug("ReadPlane: inPositionIndex: {}", inPositionIndex);
+            SlideBook7Reader.LOGGER.debug("ReadPlane: inTimepointIndex: {}", inTimepointIndex);
+            SlideBook7Reader.LOGGER.debug("ReadPlane: inZPlaneIndex: {}", inZPlaneIndex);
+            SlideBook7Reader.LOGGER.debug("ReadPlane: inChannelIndex: {}", inChannelIndex);
             CImageGroup theImageGroup = GetImageGroup(inCaptureId);
             // because the format is XYCZT , the inPositionIndex is always 0, so we must ignore GetNumPositions
             int theSbTimepointIndex = inTimepointIndex;// inPositionIndex + theImageGroup.GetNumPositions() * inTimepointIndex;
@@ -2592,7 +2836,7 @@ public class SlideBook7Reader  extends FormatReader {
             }
             if(theImageGroup.mNpyHeader == null || inTimepointIndex != theImageGroup.mLastTimepoint || inChannelIndex != theImageGroup.mLastChannel )
             {
-                LOGGER.trace("Resettin npy header, compressor for path "+thePath);
+                SlideBook7Reader.LOGGER.debug("Resettin npy header, compressor for path {}", thePath);
                 theImageGroup.mLastTimepoint = inTimepointIndex;
                 theImageGroup.mLastChannel = inChannelIndex;
 
@@ -2600,7 +2844,7 @@ public class SlideBook7Reader  extends FormatReader {
                 boolean theRes = theImageGroup.mNpyHeader.ParseNpyHeader( theStream);
                 if(!theRes) return false;
                 theImageGroup.mCompressionFlag = theImageGroup.mNpyHeader.mCompressionFlag;
-                LOGGER.trace("theImageGroup.mCompressionFlag "+theImageGroup.mCompressionFlag);
+                SlideBook7Reader.LOGGER.debug("theImageGroup.mCompressionFlag {}", theImageGroup.mCompressionFlag);
                 if(theImageGroup.mCompressionFlag > 0)
                 {
                     theImageGroup.mCompressor = new CCompressionBase();
@@ -2611,14 +2855,14 @@ public class SlideBook7Reader  extends FormatReader {
             long thePlaneSize = theImageGroup.GetNumColumns() * theImageGroup.GetNumRows() * theImageGroup.mNpyHeader.mBytesPerPixel;
             if(theImageGroup.mCompressionFlag == CCompressionBase.eCompressionNone)
             {
-                SlideBook7Reader.LOGGER.trace("ReadPlane: thePlaneSize: " + thePlaneSize);
+                SlideBook7Reader.LOGGER.debug("ReadPlane: thePlaneSize: {}", thePlaneSize);
                 long theSeekOffset = theImageGroup.mNpyHeader.mHeaderSize + thePlaneSize * inZPlaneIndex;
                 if(theNumPlanes == 1) // check if this is a single file for multiple timepoints
                 {
                     if(theImageGroup.GetSingleTimepointFile())
                         theSeekOffset = theImageGroup.mNpyHeader.mHeaderSize + thePlaneSize * inTimepointIndex;
                 }
-                SlideBook7Reader.LOGGER.trace("ReadPlane: theSeekOffset: " + theSeekOffset);
+                SlideBook7Reader.LOGGER.debug("ReadPlane: theSeekOffset: {}", theSeekOffset);
                 theStream.seek(theSeekOffset);
                 theStream.read(ouBuf,0,(int)thePlaneSize);
             }
@@ -2627,14 +2871,14 @@ public class SlideBook7Reader  extends FormatReader {
                 try {
                     byte [] theOutBuffer = theImageGroup.mCompressor.ReadData(theStream,inZPlaneIndex);
 
-                    SlideBook7Reader.LOGGER.trace("ReadPlane: theOutBuffer size: " + theOutBuffer.length);
-                    SlideBook7Reader.LOGGER.trace("ReadPlane: ouBuf size: " + ouBuf.length);
+                    SlideBook7Reader.LOGGER.debug("ReadPlane: theOutBuffer size: {}", theOutBuffer.length);
+                    SlideBook7Reader.LOGGER.debug("ReadPlane: ouBuf size: {}", ouBuf.length);
                     for(int theI=0; theI < thePlaneSize ; theI++)
                     {
                         ouBuf[theI] = theOutBuffer[theI];
                     }
                 } catch (FormatException e) {
-                    SlideBook7Reader.LOGGER.error("ReadPlane(): " +  "Could not read compressed data", e);
+                    SlideBook7Reader.LOGGER.error("ReadPlane(): Could not read compressed data", e);
                     throw new IOException("Could not read compressed data", e);
                 }
 
@@ -2649,8 +2893,8 @@ public class SlideBook7Reader  extends FormatReader {
                 if(theVal > theMax) theMax = theVal;
                 if(theVal < theMin) theMin = theVal;
             }
-            SlideBook7Reader.LOGGER.trace("ReadPlane: theMax: " + theMax);
-            SlideBook7Reader.LOGGER.trace("ReadPlane: theMin: " + theMin);
+            SlideBook7Reader.LOGGER.debug("ReadPlane: theMax: {}", theMax);
+            SlideBook7Reader.LOGGER.debug("ReadPlane: theMin: {}", theMin);
 
             /*
             // byte swap
@@ -2669,8 +2913,8 @@ public class SlideBook7Reader  extends FormatReader {
             return (short)theVal;
         }
 
-        public void CloseFile() throws IOException
-        {
+        @Override
+        public void close() throws IOException {
           for (String key : mPathToStreamMap.keySet()) {
             RandomAccessInputStream stream = mPathToStreamMap.get(key);
             stream.close();
@@ -2680,73 +2924,53 @@ public class SlideBook7Reader  extends FormatReader {
         public String GetRootDirectory()
         {
             String theRootDirectory = mFile.GetSlideRootDirectory();
-            SlideBook7Reader.LOGGER.trace("theRootDirectory: "+ theRootDirectory);
+            SlideBook7Reader.LOGGER.debug("theRootDirectory: {}",theRootDirectory);
             return theRootDirectory;
         }
     }
 
     DataLoader mDataLoader;
 
-	// -- Constructor --
+  // -- Constructor --
 
-	public SlideBook7Reader() {
-		super("SlideBook 7 SLD (native)", new String[] {"sldy","sldyz"});
-		domains = new String[] {FormatTools.LM_DOMAIN};
-		suffixSufficient = false;
-        LOGGER.trace(" LOGGER.trace SlideBook7Reader: Constructed\n");
-	}
+  public SlideBook7Reader() {
+    super("SlideBook 7 SLD (native)", new String[] {"sldy","sldyz"});
+    domains = new String[] {FormatTools.LM_DOMAIN};
+    suffixSufficient = false;
+    LOGGER.debug(" LOGGER.debug SlideBook7Reader: Constructed\n");
+  }
 
-	// -- IFormatReader API methods --
+  // -- IFormatReader API methods --
 
-	/* @see loci.formats.IFormatReader#isThisType(RandomAccessInputStream) */
-	public boolean isThisType(RandomAccessInputStream stream) throws IOException {
-        try {
-            if(mDataLoader == null) return false;
-            Boolean res = mDataLoader.ReadSld(stream);
-            mDataLoader.CloseFile();
-            return res;
-        } catch (FileNotFoundException e) {
-
-            e.printStackTrace();
+  /* @see loci.formats.IFormatReader#isThisType(String, boolean) */
+  public boolean isThisType(String file, boolean open) {
+    try {
+      LOGGER.debug("SlideBook7Reader: isThisType - String - open: {}", open);
+      if (open) {
+        boolean suffixMatch = checkSuffix(file, suffixes);
+        LOGGER.debug("SlideBook7Reader: isThisType - String: suffixMatch {}", suffixMatch);
+        if (!suffixMatch) {
+          LOGGER.debug("SlideBook7Reader: isThisType - String: suffix mismath, returning false");
+          return false;
         }
-        SlideBook7Reader.LOGGER.trace("SlideBook7Reader: isThisType - stream: returning false");
+      }
+      // Check the first few bytes to determine if the file can be read by this reader.
+      if (!open) return super.isThisType(file, open); // no file system access
 
-		return false;
-	}
+      Location theFileLocation = new Location(file).getAbsoluteFile();
+      try (DataLoader dataLoader = new DataLoader(theFileLocation.getAbsolutePath())) {
+        Boolean res = dataLoader.ReadSld();
+        LOGGER.debug("SlideBook7Reader: isThisType - String: returning: {}", res);
+        return res;
+      }
+    } catch (IOException e) {
+      LOGGER.debug("SlideBook7Reader: isThisType - String: stack trace", e);
+    }
 
-	/* @see loci.formats.IFormatReader#isThisType(String, boolean) */
-	public boolean isThisType(String file, boolean open) {
-        try {
-            String mytestfile = file;
-            SlideBook7Reader.LOGGER.trace("SlideBook7Reader: isThisType - String - open: " + open);
-            if(open)
-            {
-                boolean suffixMatch = file.endsWith(".sldy") || file.endsWith(".sldyz");  
-                SlideBook7Reader.LOGGER.trace("SlideBook7Reader: isThisType - String: suffixMatch " + suffixMatch );
-                if(!suffixMatch)
-                {
-                    SlideBook7Reader.LOGGER.trace("SlideBook7Reader: isThisType - String: suffix mismath, returning false");
-                    return false;
-                }
-            }
-            // Check the first few bytes to determine if the file can be read by this reader.
-            if (!open) return super.isThisType(mytestfile, open); // no file system access
+    LOGGER.debug("SlideBook7Reader: isThisType - String: return false ");
 
-            Location theFileLocation = new Location(mytestfile).getAbsoluteFile();
-            DataLoader dataLoader = new DataLoader(theFileLocation.getAbsolutePath());
-            Boolean res = dataLoader.ReadSld();
-            dataLoader.CloseFile();
-            SlideBook7Reader.LOGGER.trace("SlideBook7Reader: isThisType - String: returning " + res );
-            return res;
-        } catch (IOException e) {
-            SlideBook7Reader.LOGGER.trace("SlideBook7Reader: isThisType - String: printStackTrace ", e);
-            e.printStackTrace();
-        }
-
-        SlideBook7Reader.LOGGER.trace("SlideBook7Reader: isThisType - String: return false " );
-
-		return false;
-	}
+    return false;
+  }
 
     /* @see loci.formats.IFormatReader#isSingleFile(String) */
     @Override
@@ -2758,7 +2982,7 @@ public class SlideBook7Reader  extends FormatReader {
     private void findAllFiles(Location root, ArrayList<String> files, boolean noPixels)
     {
         String thePath1 = root.getAbsolutePath();
-        SlideBook7Reader.LOGGER.trace("findAllFiles on enter " + thePath1);
+        LOGGER.debug("findAllFiles on enter: {}", thePath1);
         if (root.isDirectory())
         {
             String[] list = root.list(true);
@@ -2780,7 +3004,7 @@ public class SlideBook7Reader  extends FormatReader {
             if(thePath.endsWith("copy")) return;
             if(thePath.endsWith("dat")) return;
             files.add(thePath);
-            SlideBook7Reader.LOGGER.trace("added file " + thePath);
+            LOGGER.debug("added file: {}", thePath);
         }
     }
 
@@ -2790,9 +3014,9 @@ public class SlideBook7Reader  extends FormatReader {
     {
         FormatTools.assertId(currentId, true, 1);
         if(mDataLoader == null) 
-            SlideBook7Reader.LOGGER.error("SlideBook7Reader::getUsedFiles: initFile has not been called yet");
+            LOGGER.error("SlideBook7Reader::getUsedFiles: initFile has not been called yet");
         String theRootDirectory = mDataLoader.GetRootDirectory();
-        SlideBook7Reader.LOGGER.trace("theRootDirectory " + theRootDirectory);
+        LOGGER.debug("theRootDirectory: {}", theRootDirectory);
 
         ArrayList<String> files = new ArrayList<String>();
         files.add(getCurrentFile());
@@ -2803,66 +3027,87 @@ public class SlideBook7Reader  extends FormatReader {
     }
 
 
-	/**
-	 * @see loci.formats.IFormatReader#openBytes(int, byte[], int, int, int, int)
-	 */
-	public byte[] openBytes(int no, byte[] buf, int x, int y, int w, int h)
-			throws FormatException, IOException
-	{
+  /**
+   * @see loci.formats.IFormatReader#openBytes(int, byte[], int, int, int, int)
+   */
+  public byte[] openBytes(int no, byte[] buf, int x, int y, int w, int h)
+      throws FormatException, IOException
+  {
     if(mDataLoader == null) return buf;
-		FormatTools.checkPlaneParameters(this, no, buf.length, x, y, w, h);
+    FormatTools.checkPlaneParameters(this, no, buf.length, x, y, w, h);
 
-		int[] zct = FormatTools.getZCTCoords(this, no);
-		int bpc = FormatTools.getBytesPerPixel(getPixelType());
+    int[] zct = FormatTools.getZCTCoords(this, no);
+    int bpc = FormatTools.getBytesPerPixel(getPixelType());
         int thePlaneSize = FormatTools.getPlaneSize(this);
-		byte[] b = new byte[thePlaneSize];
+    byte[] b = new byte[thePlaneSize];
         String spc = " ";
-        LOGGER.trace("openBytes no,x,y,w,h "+ no +spc + x +spc + y +spc + w +spc + h);
-        LOGGER.trace("openBytes bpc, thePlaneSize " + bpc +spc + thePlaneSize);
-        LOGGER.trace("openBytes  ztc " + zct[2] +spc + zct[0] +spc + zct[1]);
+        LOGGER.debug("openBytes no: {}, x: {}, y: {}, w: {}, h: {} ", no , x , y , w , h);
+        LOGGER.debug("openBytes bpc: {}, thePlaneSize: {} " , bpc , thePlaneSize);
+        LOGGER.debug("openBytes  ztc: {} {} {} " , zct[2], zct[0], zct[1]);
 
-		mDataLoader.ReadPlane(getSeries(),b, 0, zct[2], zct[0], zct[1]);
+    mDataLoader.ReadPlane(getSeries(),b, 0, zct[2], zct[0], zct[1]);
 
-		int pixel = bpc * getRGBChannelCount();
-		int rowLen = w * pixel;
-        LOGGER.trace("openBytes pixel "+pixel);
+    int pixel = bpc * getRGBChannelCount();
+    int rowLen = w * pixel;
+    LOGGER.debug("openBytes pixel {}", pixel);
 
-		for (int row=0; row<h; row++) {
-			System.arraycopy(b, pixel * ((row + y) * getSizeX() + x), buf,
-					row * rowLen, rowLen);
-		}
+    for (int row=0; row<h; row++) {
+      System.arraycopy(b, pixel * ((row + y) * getSizeX() + x), buf,
+          row * rowLen, rowLen);
+    }
 
-		if (isRGB()) {
-			int bpp = getSizeC() * bpc;
-			int line = w * bpp;
-			for (int row=0; row<h; row++) {
-				for (int col=0; col<w; col++) {
-					int base = row * line + col * bpp;
-					for (int bb=0; bb<bpc; bb++) {
-						byte blue = buf[base + bpc*(getSizeC() - 1) + bb];
-						buf[base + bpc*(getSizeC() - 1) + bb] = buf[base + bb];
-						buf[base + bb] = blue;
-					}
-				}
-			}
-		}
-		return buf;
-	}
-
-	// -- Internal FormatReader API methods --
-	public void close(boolean fileOnly) throws IOException {
-		super.close(fileOnly);
-    if(mDataLoader == null) return;
-    mDataLoader.CloseFile();
-    mDataLoader = null;
+    if (isRGB()) {
+      int bpp = getSizeC() * bpc;
+      int line = w * bpp;
+      for (int row=0; row<h; row++) {
+        for (int col=0; col<w; col++) {
+          int base = row * line + col * bpp;
+          for (int bb=0; bb<bpc; bb++) {
+            byte blue = buf[base + bpc*(getSizeC() - 1) + bb];
+            buf[base + bpc*(getSizeC() - 1) + bb] = buf[base + bb];
+            buf[base + bb] = blue;
+          }
+        }
+      }
+    }
+    return buf;
   }
 
+  // -- Internal FormatReader API methods --
+  public void close(boolean fileOnly) throws IOException {
+    super.close(fileOnly);
+    if(mDataLoader == null) return;
+    if (!fileOnly) {
+      mDataLoader.close();
+      mDataLoader = null;
+    }
+  }
+
+    private static void addLine(
+            MetadataStore store,
+            String lineID,
+            int roiIndex,
+            int shapeIndex,
+            Length strokeWidth,
+            double x1,
+            double y1,
+            double x2,
+            double y2)
+    {
+        store.setLineID(lineID, roiIndex, shapeIndex);
+
+        store.setLineX1(x1, roiIndex, shapeIndex);
+        store.setLineY1(y1, roiIndex, shapeIndex);
+        store.setLineX2(x2, roiIndex, shapeIndex);
+        store.setLineY2(y2, roiIndex, shapeIndex);
+
+        store.setLineStrokeWidth(strokeWidth, roiIndex, shapeIndex);
+    }
 
     protected int addAnnotation(MetadataStore store, CAnnotation70 inAnn, int inCapture, int inRegionIndex, int inRoiManagerRoiIndex)
     {
         if(inAnn.mGraphicType70 == 4) return inRoiManagerRoiIndex;  //EGraphicType.ePoint
         if(inAnn.mGraphicType70 == 5) return inRoiManagerRoiIndex;  //EGraphicType.ePoint
-        if(inAnn.mGraphicType70 == 6) return inRoiManagerRoiIndex;  //EGraphicType.ePoint
         if(inAnn.mGraphicType70 == 7) return inRoiManagerRoiIndex;  //EGraphicType.ePoint
 
         String roiID = MetadataTools.createLSID("ROI", inRoiManagerRoiIndex);
@@ -2922,6 +3167,165 @@ public class SlideBook7Reader  extends FormatReader {
             }
             store.setPolygonPoints(p.toString(), inRoiManagerRoiIndex, 0);
         }
+        else if(inAnn.mGraphicType70 == 6) // EGraphicType.eCrossHair
+        {
+            CSBPoint <Integer> thePoint1 = inAnn.mVertexes.get(0);
+            double centerX = thePoint1.mX;
+            double centerY =  thePoint1.mY;
+
+            double dashSize = 6.0;
+            double halfHoleSize = 3.0;
+
+            Length onePixel = new Length(1.0, UNITS.PIXEL);
+
+            int shapeIndex = 0;
+
+            // ============================================================
+            // LEFT ARM
+            // ============================================================
+
+            double leftInnerLineX = centerX - halfHoleSize - 1.0;
+            double leftOuterX     = leftInnerLineX - dashSize;
+
+            // Upper parallel line
+            addLine(
+                store, shapeID + ":LeftUpper",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                leftInnerLineX, centerY - 1.0,
+                leftOuterX,     centerY - 1.0);
+
+            // Lower parallel line
+            addLine(
+                store, shapeID + ":LeftLower",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                leftInnerLineX, centerY + 1.0,
+                leftOuterX,     centerY + 1.0);
+
+            // Inner endpoint pixel
+            addLine(
+                store, shapeID + ":LeftInnerDot",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                centerX - halfHoleSize - 0.5, centerY,
+                centerX - halfHoleSize + 0.5, centerY);
+
+            // Outer endpoint pixel
+            addLine(
+                store, shapeID + ":LeftOuterDot",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                leftOuterX - 0.5, centerY,
+                leftOuterX + 0.5, centerY);
+
+
+            // ============================================================
+            // TOP ARM
+            // ============================================================
+
+            double topInnerLineY = centerY - halfHoleSize - 1.0;
+            double topOuterY     = topInnerLineY - dashSize;
+
+            // Left parallel line
+            addLine(
+                store, shapeID + ":TopLeft",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                centerX - 1.0, topInnerLineY,
+                centerX - 1.0, topOuterY);
+
+            // Right parallel line
+            addLine(
+                store, shapeID + ":TopRight",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                centerX + 1.0, topInnerLineY,
+                centerX + 1.0, topOuterY);
+
+            // Inner endpoint pixel
+            addLine(
+                store, shapeID + ":TopInnerDot",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                centerX, centerY - halfHoleSize - 0.5,
+                centerX, centerY - halfHoleSize + 0.5);
+
+            // Outer endpoint pixel
+            addLine(
+                store, shapeID + ":TopOuterDot",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                centerX, topOuterY - 0.5,
+                centerX, topOuterY + 0.5);
+
+
+            // ============================================================
+            // RIGHT ARM
+            // ============================================================
+
+            double rightInnerLineX = centerX + halfHoleSize ;
+            double rightOuterX     = rightInnerLineX + dashSize;
+
+            // Upper parallel line
+            addLine(
+                store, shapeID + ":RightUpper",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                rightInnerLineX, centerY - 1.0,
+                rightOuterX,     centerY - 1.0);
+
+            // Lower parallel line
+            addLine(
+                store, shapeID + ":RightLower",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                rightInnerLineX, centerY + 1.0,
+                rightOuterX,     centerY + 1.0);
+
+            // Inner endpoint pixel
+            addLine(
+                store, shapeID + ":RightInnerDot",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                centerX + halfHoleSize - 0.5, centerY,
+                centerX + halfHoleSize + 0.5, centerY);
+
+            // RIGHT outer endpoint pixel — extend to the right
+            addLine(
+                store, shapeID + ":RightOuterDot",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                rightOuterX,       centerY,
+                rightOuterX + 1.0, centerY);
+
+            // ============================================================
+            // BOTTOM ARM
+            // ============================================================
+
+            double bottomInnerLineY = centerY + halfHoleSize ;
+            double bottomOuterY     = bottomInnerLineY + dashSize;
+
+            // Left parallel line
+            addLine(
+                store, shapeID + ":BottomLeft",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                centerX - 1.0, bottomInnerLineY,
+                centerX - 1.0, bottomOuterY);
+
+            // Right parallel line
+            addLine(
+                store, shapeID + ":BottomRight",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                centerX + 1.0, bottomInnerLineY,
+                centerX + 1.0, bottomOuterY);
+
+            // Inner endpoint pixel
+            addLine(
+                store, shapeID + ":BottomInnerDot",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                centerX, centerY + halfHoleSize - 0.5,
+                centerX, centerY + halfHoleSize + 0.5);
+
+            // BOTTOM outer endpoint pixel — extend downward
+            addLine(
+                store, shapeID + ":BottomOuterDot",
+                inRoiManagerRoiIndex, shapeIndex++, onePixel,
+                centerX, bottomOuterY,
+                centerX, bottomOuterY + 1.0);
+
+
+
+
+        }
         else if(inAnn.mGraphicType70 == 8) //EGraphicType.eEllipse
         {
             CSBPoint <Integer> thePoint1 = inAnn.mVertexes.get(0);
@@ -2940,11 +3344,11 @@ public class SlideBook7Reader  extends FormatReader {
         return inRoiManagerRoiIndex;
     }
 
-	/* @see loci.formats.FormatReader#initFile(String) */
-	protected void initFile(String id) throws FormatException, IOException {
-		super.initFile(id);
+  /* @see loci.formats.FormatReader#initFile(String) */
+  protected void initFile(String id) throws FormatException, IOException {
+    super.initFile(id);
 
-		try {
+    try {
             if(mDataLoader == null) mDataLoader  = new DataLoader(Location.getMappedId(id));
             Boolean res; 
             res = mDataLoader.LoadMetadata();
@@ -2954,198 +3358,200 @@ public class SlideBook7Reader  extends FormatReader {
                 throw new FormatException("Could not load metadata", e);
             }
 
-			// read basic meta data
-			int numCaptures = mDataLoader.GetNumCaptures();
-			int[] numPositions = new int[numCaptures];
-			int[] numTimepoints = new int[numCaptures];
-			int[] numZPlanes = new int[numCaptures];
-			int[] numChannels = new int[numCaptures];
-			for (int capture=0; capture < numCaptures; capture++) {
+      // read basic meta data
+      int numCaptures = mDataLoader.GetNumCaptures();
+      int[] numPositions = new int[numCaptures];
+      int[] numTimepoints = new int[numCaptures];
+      int[] numZPlanes = new int[numCaptures];
+      int[] numChannels = new int[numCaptures];
+      for (int capture=0; capture < numCaptures; capture++) {
                 CImageGroup theCurrentImageGroup = mDataLoader.GetImageGroup(capture);
 
-				numPositions[capture] = theCurrentImageGroup.GetNumPositions();
-				numTimepoints[capture] = theCurrentImageGroup.GetNumTimepoints() / numPositions[capture];
-				numZPlanes[capture] = theCurrentImageGroup.GetNumPlanes();
-				numChannels[capture] = theCurrentImageGroup.GetNumChannels();
-                SlideBook7Reader.LOGGER.trace("capture: "+capture);
-                SlideBook7Reader.LOGGER.trace("numPositions[capture]: "+numPositions[capture]);
-                SlideBook7Reader.LOGGER.trace("numTimepoints[capture]: "+numTimepoints[capture]);
-                SlideBook7Reader.LOGGER.trace("numZPlanes[capture]: "+numZPlanes[capture]);
-                SlideBook7Reader.LOGGER.trace("numChannels[capture]: "+numChannels[capture]);
-			}
+        numPositions[capture] = theCurrentImageGroup.GetNumPositions();
+        numTimepoints[capture] = theCurrentImageGroup.GetNumTimepoints() / numPositions[capture];
+        numZPlanes[capture] = theCurrentImageGroup.GetNumPlanes();
+        numChannels[capture] = theCurrentImageGroup.GetNumChannels();
+        LOGGER.debug("capture: {}", capture);
+        LOGGER.debug("numPositions[capture]: {}", numPositions[capture]);
+        LOGGER.debug("numTimepoints[capture]: {}", numTimepoints[capture]);
+        LOGGER.debug("numZPlanes[capture]: {}", numZPlanes[capture]);
+        LOGGER.debug("numChannels[capture]: {}", numChannels[capture]);
+      }
 
-			core.clear();
+      core.clear();
 
-			// set up basic meta data
-			for (int capture=0; capture < numCaptures; capture++) {
+      // set up basic meta data
+      for (int capture=0; capture < numCaptures; capture++) {
                 CImageGroup theCurrentImageGroup = mDataLoader.GetImageGroup(capture);
-				CoreMetadata ms = new CoreMetadata();
-				core.add(ms);
-				setSeries(capture);
-				ms.sizeX = theCurrentImageGroup.GetNumColumns();
-				//if (ms.sizeX % 2 != 0) ms.sizeX++;
-				ms.sizeY = theCurrentImageGroup.GetNumRows();
-                SlideBook7Reader.LOGGER.trace("ms.sizeX: "+ms.sizeX);
-                SlideBook7Reader.LOGGER.trace("ms.sizeY: "+ms.sizeY);
-				ms.sizeZ = numZPlanes[capture];
-				ms.sizeT = numTimepoints[capture] * numPositions[capture]; 
-				ms.sizeC = numChannels[capture];
-                SlideBook7Reader.LOGGER.trace("ms.sizeT: "+ms.sizeT);
-                SlideBook7Reader.LOGGER.trace("ms.sizeC: "+ms.sizeC);
-				int bytes = theCurrentImageGroup.GetBytesPerPixel();
-                SlideBook7Reader.LOGGER.trace("initFile: bytes: " + bytes);
-				if (bytes % 3 == 0) {
-					ms.sizeC *= 3;
-					bytes /= 3;
-					ms.rgb = true;
-				}
-				else ms.rgb = false;
+        CoreMetadata ms = new CoreMetadata();
+        core.add(ms);
+        setSeries(capture);
+        ms.sizeX = theCurrentImageGroup.GetNumColumns();
+        //if (ms.sizeX % 2 != 0) ms.sizeX++;
+        ms.sizeY = theCurrentImageGroup.GetNumRows();
+        LOGGER.debug("ms.sizeX: {}", ms.sizeX);
+        LOGGER.debug("ms.sizeY: {}", ms.sizeY);
+        ms.sizeZ = numZPlanes[capture];
+        ms.sizeT = numTimepoints[capture] * numPositions[capture]; 
+        ms.sizeC = numChannels[capture];
+        LOGGER.debug("ms.sizeT: {}", ms.sizeT);
+        LOGGER.debug("ms.sizeC: {}", ms.sizeC);
+        int bytes = theCurrentImageGroup.GetBytesPerPixel();
+        LOGGER.debug("initFile: bytes: {}", bytes);
+        if (bytes % 3 == 0) {
+          ms.sizeC *= 3;
+          bytes /= 3;
+          ms.rgb = true;
+        }
+        else ms.rgb = false;
 
-				ms.pixelType = FormatTools.pixelTypeFromBytes(bytes, false, true);
-                SlideBook7Reader.LOGGER.trace("initFile: ms.pixelType: " + ms.pixelType);
-				ms.imageCount = ms.sizeZ * ms.sizeT;
-				if (!ms.rgb) 
-					ms.imageCount *= ms.sizeC;
-				ms.interleaved = true;
-				ms.littleEndian = true;
-				ms.dimensionOrder = "XYCZT";
-				ms.indexed = false;
-				ms.falseColor = false;
-			}
-			setSeries(0);
+        ms.pixelType = FormatTools.pixelTypeFromBytes(bytes, false, true);
+        LOGGER.debug("initFile: ms.pixelType: {}", ms.pixelType);
+        ms.imageCount = ms.sizeZ * ms.sizeT;
+        if (!ms.rgb) 
+          ms.imageCount *= ms.sizeC;
+        ms.interleaved = true;
+        ms.littleEndian = true;
+        ms.dimensionOrder = "XYCZT";
+        ms.indexed = false;
+        ms.falseColor = false;
+      }
+      setSeries(0);
 
-			// fill in meta data
-			MetadataStore store = makeFilterMetadata();
-			MetadataTools.populatePixels(store, this, true);
+      // fill in meta data
+      MetadataStore store = makeFilterMetadata();
+      MetadataTools.populatePixels(store, this, true);
 
-			// add extended meta data
-			if (getMetadataOptions().getMetadataLevel() != MetadataLevel.MINIMUM)
-			{
-				
-				// set instrument information
-				String instrumentID = MetadataTools.createLSID("Instrument", 0);
-				store.setInstrumentID(instrumentID, 0);
+      // add extended meta data
+      if (getMetadataOptions().getMetadataLevel() != MetadataLevel.MINIMUM)
+      {
+        
+        // set instrument information
+        String instrumentID = MetadataTools.createLSID("Instrument", 0);
+        store.setInstrumentID(instrumentID, 0);
 
-				// set up extended meta data
+        // set up extended meta data
                 int roiManagerRoiIndex = 0;
-				for (int capture=0; capture < numCaptures; capture++) {
+        for (int capture=0; capture < numCaptures; capture++) {
                     CImageGroup theCurrentImageGroup = mDataLoader.GetImageGroup(capture);
                     // annotation roi's
 
                     setSeries(capture);
-                    int theAnnoSize = theCurrentImageGroup.mAnnotationList.size();
+                    int theAnnoSize = 0;
+                    if (theCurrentImageGroup.mAnnotationList != null)
+                        theAnnoSize = theCurrentImageGroup.mAnnotationList.size();
                     for(int theAnnoIndex = 0; theAnnoIndex < theAnnoSize; theAnnoIndex++)
                     {
                         CImageGroup.CAnnotations theAnno = theCurrentImageGroup.mAnnotationList.get(theAnnoIndex);
                         for(int theCubeIndex=0; theCubeIndex < theAnno.mCubeAnnotationList.size(); theCubeIndex++)
                         {
                             CCubeAnnotation70 theCubeAnno = theAnno.mCubeAnnotationList.get(theCubeIndex);
-                            SlideBook7Reader.LOGGER.debug("about to add annotation for capture " + capture + "roiManagerRoiIndex: " + roiManagerRoiIndex);
+                            LOGGER.debug("about to add annotation for capture: {}, roiManagerRoiIndex: {} mGraphicType {}", capture, roiManagerRoiIndex,theCubeAnno.mAnn.mGraphicType70);
                             roiManagerRoiIndex = addAnnotation(store,theCubeAnno.mAnn,capture,theCubeAnno.mRegionIndex,roiManagerRoiIndex);
                         }
                     }
 
-					// link Instrument and Image
-					store.setImageInstrumentRef(instrumentID, capture);
+          // link Instrument and Image
+          store.setImageInstrumentRef(instrumentID, capture);
 
-					// set image name
-					String imageName = theCurrentImageGroup.GetName();
-					store.setImageName(imageName, capture);
+          // set image name
+          String imageName = theCurrentImageGroup.GetName();
+          store.setImageName(imageName, capture);
 
-					// set description
-					String imageDescription = theCurrentImageGroup.GetInfo();
-					store.setImageDescription(imageDescription, capture);
+          // set description
+          String imageDescription = theCurrentImageGroup.GetInfo();
+          store.setImageDescription(imageDescription, capture);
 
-					// set voxel size per image (microns)
-					double voxelsize = theCurrentImageGroup.GetVoxelSize();
-                      SlideBook7Reader.LOGGER.trace("initFile: voxelsize: " + voxelsize);
-					Length physicalSizeX = FormatTools.getPhysicalSizeX(voxelsize);
-					Length physicalSizeY = FormatTools.getPhysicalSizeY(voxelsize);
-					if (physicalSizeX != null) {
-						store.setPixelsPhysicalSizeX(physicalSizeX, capture);
-					}
-					if (physicalSizeY != null) {
-						store.setPixelsPhysicalSizeY(physicalSizeY, capture);
-					}
-                    SlideBook7Reader.LOGGER.trace("initFile: physicalSizeX: " + physicalSizeX);
-                    SlideBook7Reader.LOGGER.trace("initFile: physicalSizeY: " + physicalSizeY);
-					double stepSize = 0;
-					if (numZPlanes[capture] > 1) {
-						stepSize = theCurrentImageGroup.GetInterplaneSpacing();
-					}
-                    SlideBook7Reader.LOGGER.trace("initFile: stepSize: " + stepSize);
+          // set voxel size per image (microns)
+          double voxelsize = theCurrentImageGroup.GetVoxelSize();
+          LOGGER.debug("initFile: voxelsize: {}", voxelsize);
+          Length physicalSizeX = FormatTools.getPhysicalSizeX(voxelsize);
+          Length physicalSizeY = FormatTools.getPhysicalSizeY(voxelsize);
+          if (physicalSizeX != null) {
+            store.setPixelsPhysicalSizeX(physicalSizeX, capture);
+          }
+          if (physicalSizeY != null) {
+            store.setPixelsPhysicalSizeY(physicalSizeY, capture);
+          }
+          LOGGER.debug("initFile: physicalSizeX: {}", physicalSizeX);
+          LOGGER.debug("initFile: physicalSizeY: {}", physicalSizeY);
+          double stepSize = 0;
+          if (numZPlanes[capture] > 1) {
+            stepSize = theCurrentImageGroup.GetInterplaneSpacing();
+          }
+          LOGGER.debug("initFile: stepSize: {}", stepSize);
 
-					Length physicalSizeZ = FormatTools.getPhysicalSizeZ(stepSize);
-					if (physicalSizeZ != null) {
-						store.setPixelsPhysicalSizeZ(physicalSizeZ, capture);
-					}
+          Length physicalSizeZ = FormatTools.getPhysicalSizeZ(stepSize);
+          if (physicalSizeZ != null) {
+            store.setPixelsPhysicalSizeZ(physicalSizeZ, capture);
+          }
 
-					int imageIndex = 0;
-					// if numPositions[capture] > 1 then we have a montage
-					for (int timepoint = 0; timepoint < numTimepoints[capture]; timepoint++) {
-						int deltaT = theCurrentImageGroup.GetElapsedTime(timepoint);
-						for (int position = 0; position < numPositions[capture]; position++) {
-							for (int zplane = 0; zplane < numZPlanes[capture]; zplane++) {
-								for (int channel = 0; channel < numChannels[capture]; channel++, imageIndex++) {
-									// set elapsed time
-									store.setPlaneDeltaT(new Time(deltaT, UNITS.MILLISECOND), capture, imageIndex);
+          int imageIndex = 0;
+          // if numPositions[capture] > 1 then we have a montage
+          for (int timepoint = 0; timepoint < numTimepoints[capture]; timepoint++) {
+            int deltaT = theCurrentImageGroup.GetElapsedTime(timepoint);
+            for (int position = 0; position < numPositions[capture]; position++) {
+              for (int zplane = 0; zplane < numZPlanes[capture]; zplane++) {
+                for (int channel = 0; channel < numChannels[capture]; channel++, imageIndex++) {
+                  // set elapsed time
+                  store.setPlaneDeltaT(new Time(deltaT, UNITS.MILLISECOND), capture, imageIndex);
 
-									// set exposure time
-									int expTime = theCurrentImageGroup.GetExposureTime(channel);
-									store.setPlaneExposureTime(new Time(new Double(expTime), UNITS.MILLISECOND), capture, imageIndex);
+                  // set exposure time
+                  int expTime = theCurrentImageGroup.GetExposureTime(channel);
+                  store.setPlaneExposureTime(new Time(new Double(expTime), UNITS.MILLISECOND), capture, imageIndex);
 
-									// set tile xy position
-									double numberX = theCurrentImageGroup.GetXPosition( position);
-									Length positionX = new Length(numberX, UNITS.MICROMETRE);
-                                    SlideBook7Reader.LOGGER.trace("initFile: positionX: " + numberX);
-									store.setPlanePositionX(positionX, capture, imageIndex);
-									double numberY = theCurrentImageGroup.GetYPosition(position);
-									Length positionY = new Length(numberY, UNITS.MICROMETRE);
-									store.setPlanePositionY(positionY, capture, imageIndex);
-                                    SlideBook7Reader.LOGGER.trace("initFile: positionY: " + numberY);
+                  // set tile xy position
+                  double numberX = theCurrentImageGroup.GetXPosition( position);
+                  Length positionX = new Length(numberX, UNITS.MICROMETRE);
+                  LOGGER.debug("initFile: positionX: {}", numberX);
+                  store.setPlanePositionX(positionX, capture, imageIndex);
+                  double numberY = theCurrentImageGroup.GetYPosition(position);
+                  Length positionY = new Length(numberY, UNITS.MICROMETRE);
+                  store.setPlanePositionY(positionY, capture, imageIndex);
+                  LOGGER.debug("initFile: positionY: {}", numberY);
 
-									// set tile z position
-									double positionZ = theCurrentImageGroup.GetZPosition(position, zplane);
-									Length zPos = new Length(positionZ, UNITS.MICROMETRE);
-									store.setPlanePositionZ(zPos, capture, imageIndex);
-                                    SlideBook7Reader.LOGGER.trace("initFile: positionZ: " + positionZ);
-								}
-							}
-						}
-					}
+                  // set tile z position
+                  double positionZ = theCurrentImageGroup.GetZPosition(position, zplane);
+                  Length zPos = new Length(positionZ, UNITS.MICROMETRE);
+                  store.setPlanePositionZ(zPos, capture, imageIndex);
+                  LOGGER.debug("initFile: positionZ: {}", positionZ);
+                }
+              }
+            }
+          }
 
-					// set channel names
-					for (int channel = 0; channel < numChannels[capture]; channel++) {
-						String theChannelName = theCurrentImageGroup.GetChannelName(channel);
-						store.setChannelName(theChannelName.trim(), capture, channel);
-					}
-				}
+          // set channel names
+          for (int channel = 0; channel < numChannels[capture]; channel++) {
+            String theChannelName = theCurrentImageGroup.GetChannelName(channel);
+            store.setChannelName(theChannelName.trim(), capture, channel);
+          }
+        }
 
-				// populate Objective data
-				int objectiveIndex = 0;
-				for (int capture = 0; capture < numCaptures; capture++) {
+        // populate Objective data
+        int objectiveIndex = 0;
+        for (int capture = 0; capture < numCaptures; capture++) {
           CImageGroup theCurrentImageGroup = mDataLoader.GetImageGroup(capture);
-					// link Objective to Image
-					String objectiveID = MetadataTools.createLSID("Objective", 0, objectiveIndex);
-					store.setObjectiveID(objectiveID, 0, objectiveIndex);
-					store.setObjectiveSettingsID(objectiveID, capture);
+          // link Objective to Image
+          String objectiveID = MetadataTools.createLSID("Objective", 0, objectiveIndex);
+          store.setObjectiveID(objectiveID, 0, objectiveIndex);
+          store.setObjectiveSettingsID(objectiveID, capture);
 
-					String objective = theCurrentImageGroup.GetLensName();
-					if (objective != null) {
-						store.setObjectiveModel(objective, 0, objectiveIndex);
-					}
-					store.setObjectiveCorrection(MetadataTools.getCorrection("Other"), 0, objectiveIndex);
-					store.setObjectiveImmersion(MetadataTools.getImmersion("Other"), 0, objectiveIndex);
-					double magnification = theCurrentImageGroup.GetMagnification();
-					if (magnification > 0) {
-						store.setObjectiveNominalMagnification(magnification, 0, objectiveIndex);
-					}
-					objectiveIndex++;
-				}
-			}
-		}
-		catch (Exception e) {
-      e.printStackTrace();
-		}
-	}
+          String objective = theCurrentImageGroup.GetLensName();
+          if (objective != null) {
+            store.setObjectiveModel(objective, 0, objectiveIndex);
+          }
+          store.setObjectiveCorrection(MetadataTools.getCorrection("Other"), 0, objectiveIndex);
+          store.setObjectiveImmersion(MetadataTools.getImmersion("Other"), 0, objectiveIndex);
+          double magnification = theCurrentImageGroup.GetMagnification();
+          if (magnification > 0) {
+            store.setObjectiveNominalMagnification(magnification, 0, objectiveIndex);
+          }
+          objectiveIndex++;
+        }
+      }
+    }
+    catch (Exception e) {
+      LOGGER.debug("", e);
+    }
+  }
 }
