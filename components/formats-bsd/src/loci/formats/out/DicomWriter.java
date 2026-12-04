@@ -1041,7 +1041,7 @@ public class DicomWriter extends FormatWriter implements IExtraMetadataWriter {
 
           DicomTag wavelength = new DicomTag(ILLUMINATION_WAVELENGTH, FL);
           Length wave = fixUnits(r.getChannelEmissionWavelength(pyramid, c));
-          wavelength.value = new float[] {wave == null ? 1f : wave.value(UNITS.NM).floatValue()};
+          wavelength.value = new float[] {wave == null ? 1f : wave.value(UNITS.NANOMETER).floatValue()};
           opticalSequence.children.add(wavelength);
 
           if (rgb) {
@@ -1073,7 +1073,7 @@ public class DicomWriter extends FormatWriter implements IExtraMetadataWriter {
         DicomTag sliceSpace = new DicomTag(SLICE_SPACING, DS);
         Length physicalZ = fixUnits(r.getPixelsPhysicalSizeZ(pyramid));
         if (physicalZ != null) {
-          double pz = physicalZ.value(UNITS.MM).doubleValue();
+          double pz = physicalZ.value(UNITS.MILLIMETER).doubleValue();
           sliceThickness.value = padString(formatFixedWidth(pz, 16));
         }
         else {
@@ -1087,8 +1087,8 @@ public class DicomWriter extends FormatWriter implements IExtraMetadataWriter {
         DicomTag pixelSpacing = new DicomTag(PIXEL_SPACING, DS);
         Length physicalX = fixUnits(r.getPixelsPhysicalSizeX(pyramid));
         Length physicalY = fixUnits(r.getPixelsPhysicalSizeY(pyramid));
-        double px = physicalX == null ? 1.0 : physicalX.value(UNITS.MM).doubleValue();
-        double py = physicalY == null ? 1.0 : physicalY.value(UNITS.MM).doubleValue();
+        double px = physicalX == null ? 1.0 : physicalX.value(UNITS.MILLIMETER).doubleValue();
+        double py = physicalY == null ? 1.0 : physicalY.value(UNITS.MILLIMETER).doubleValue();
 
         pixelSpacing.value =
           padString(formatFixedWidth(px, 15) + "\\" + formatFixedWidth(py, 15));
@@ -1109,17 +1109,17 @@ public class DicomWriter extends FormatWriter implements IExtraMetadataWriter {
         tags.add(sharedGroupsSequence);
 
         DicomTag volumeWidth = new DicomTag(IMAGED_VOLUME_WIDTH, FL);
-        volumeWidth.value = new float[] {physicalX == null ? 1f : physicalX.value(UNITS.MM).floatValue() * width};
+        volumeWidth.value = new float[] {physicalX == null ? 1f : physicalX.value(UNITS.MILLIMETER).floatValue() * width};
         tags.add(volumeWidth);
 
         DicomTag volumeHeight = new DicomTag(IMAGED_VOLUME_HEIGHT, FL);
-        volumeHeight.value = new float[] {physicalY == null ? 1f : physicalY.value(UNITS.MM).floatValue() * height};
+        volumeHeight.value = new float[] {physicalY == null ? 1f : physicalY.value(UNITS.MILLIMETER).floatValue() * height};
         tags.add(volumeHeight);
 
         // as with slice thickness above, when the physical Z size is missing
         // we don't know the volume depth, and setting it to 0 is invalid
         DicomTag volumeDepth = new DicomTag(IMAGED_VOLUME_DEPTH, FL);
-        volumeDepth.value = new float[] {physicalZ == null ? 1f : physicalZ.value(UNITS.MM).floatValue() * sizeZ};
+        volumeDepth.value = new float[] {physicalZ == null ? 1f : physicalZ.value(UNITS.MILLIMETER).floatValue() * sizeZ};
         tags.add(volumeDepth);
 
         DicomTag originSequence = new DicomTag(TOTAL_PIXEL_MATRIX_ORIGIN_SEQUENCE, SQ);
@@ -1167,12 +1167,12 @@ public class DicomWriter extends FormatWriter implements IExtraMetadataWriter {
             plane.children.add(makeItem());
 
             DicomTag offsetX = new DicomTag(X_OFFSET_IN_SLIDE, DS);
-            double ox = physicalX.value(UNITS.MM).floatValue() * width;
+            double ox = physicalX.value(UNITS.MILLIMETER).floatValue() * width;
             offsetX.value = padString(physicalX == null ? "0" : padString(formatFixedWidth(ox, 16)));
             plane.children.add(offsetX);
 
             DicomTag offsetY = new DicomTag(Y_OFFSET_IN_SLIDE, DS);
-            double oy = physicalY.value(UNITS.MM).floatValue() * height;
+            double oy = physicalY.value(UNITS.MILLIMETER).floatValue() * height;
             offsetY.value = padString(physicalY == null ? "0" : padString(formatFixedWidth(oy, 16)));
             plane.children.add(offsetY);
 
