@@ -45,6 +45,7 @@ import loci.common.services.ServiceException;
 import org.libjpegturbo.turbojpeg.TJ;
 import org.libjpegturbo.turbojpeg.TJDecompressor;
 
+import org.scijava.nativelib.DefaultJniExtractor;
 import org.scijava.nativelib.NativeLibraryUtil;
 
 import org.slf4j.LoggerFactory;
@@ -107,7 +108,12 @@ public class JPEGTurboServiceImpl implements JPEGTurboService {
     logger = Logger.getLogger(NATIVE_LIB_CLASS);
     logger.setLevel(Level.SEVERE);
     if (!libraryLoaded) {
-      libraryLoaded = NativeLibraryUtil.loadNativeLibrary(TJ.class, "turbojpeg");
+      try {
+        libraryLoaded = NativeLibraryUtil.loadNativeLibrary(new DefaultJniExtractor(TJ.class), "turbojpeg");
+      }
+      catch (final IOException e) {
+        LOGGER.debug("IOException creating DefaultJniExtractor", e);
+      }
     }
   }
 
