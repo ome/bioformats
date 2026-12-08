@@ -2190,13 +2190,18 @@ public final class FormatTools {
     boolean sameCodec = true;
     Codec writerCodec = ((ICompressedTileWriter) writer).getCodec();
     for (int no=0; no<reader.getImageCount(); no++) {
-      Codec readerCodec = ((ICompressedTileReader) reader).getTileCodec(no);
-      if ((writerCodec == null && readerCodec != null) ||
-        (writerCodec != null && readerCodec == null) ||
-        !writerCodec.getClass().equals(readerCodec.getClass()))
-      {
-        sameCodec = false;
-        break;
+      try {
+        Codec readerCodec = ((ICompressedTileReader) reader).getTileCodec(no);
+        if ((writerCodec == null && readerCodec != null) ||
+          (writerCodec != null && readerCodec == null) ||
+          !writerCodec.getClass().equals(readerCodec.getClass()))
+        {
+          sameCodec = false;
+          break;
+        }
+      }
+      catch (UnsupportedOperationException e) {
+        return false;
       }
     }
 
