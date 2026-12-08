@@ -45,12 +45,19 @@ import com.drew.metadata.exif.ExifSubIFDDirectory;
 import com.drew.metadata.Metadata;
 import com.drew.metadata.Tag;
 
+// GPS metadata
+import com.drew.metadata.exif.GpsDirectory;
+import com.drew.lang.GeoLocation;
+
 /**
  *
  */
 public class EXIFServiceImpl extends AbstractService implements EXIFService {
 
   private ExifSubIFDDirectory directory;
+
+  // GPS metadata
+  private GpsDirectory gpsDirectory;
 
   // -- Constructor --
 
@@ -69,6 +76,9 @@ public class EXIFServiceImpl extends AbstractService implements EXIFService {
       try {
         Metadata metadata = ImageMetadataReader.readMetadata(jpegFile);
         directory = metadata.getFirstDirectoryOfType(ExifSubIFDDirectory.class);
+
+        // GPS metadata: retrieve the GPS directory
+        gpsDirectory = metadata.getFirstDirectoryOfType(GpsDirectory.class);
       }
       catch (Throwable e) {
         throw new ServiceException("Could not read EXIF data", e);
@@ -79,9 +89,23 @@ public class EXIFServiceImpl extends AbstractService implements EXIFService {
   @Override
   public HashMap<String, String> getTags() {
     HashMap<String, String> tagMap = new HashMap<String, String>();
+
     if (directory != null) {
       for (Tag tag : directory.getTags()) {
         tagMap.put(tag.getTagName(), tag.getDescription());
+      }
+    }
+
+    // GPS metadata: extract coordinates in decimal degrees
+    if (gpsDirectory != null) {
+      GeoLocation location = gpsDirectory.getGeoLocation();
+
+      if (location != null) {
+        tagMap.put("GPS Latitude",
+          Double.toString(location.getLatitude()));
+
+        tagMap.put("GPS Longitude",
+          Double.toString(location.getLongitude()));
       }
     }
 
@@ -99,6 +123,9 @@ public class EXIFServiceImpl extends AbstractService implements EXIFService {
   @Override
   public void close() throws IOException {
     directory = null;
+
+    // GPS metadata: clear the GPS directory
+    gpsDirectory = null;
   }
 
 }
