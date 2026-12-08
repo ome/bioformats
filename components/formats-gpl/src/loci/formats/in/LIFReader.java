@@ -330,9 +330,11 @@ public class LIFReader extends FormatReader {
     long planeSize = (long) getSizeX() * getSizeY() * bpp;
     long nextOffset = index + 1 < memoryBlocks.size() ?
       memoryBlocks.get(index + 1).fileOffset : endPointer;
-    long bytesToSkip = nextOffset - offset - planeSize * getImageCount();
+    long bytesToSkip = memoryBlocks.get(index).blockLength - planeSize * getImageCount();
     bytesToSkip /= getSizeY();
-    if ((getSizeX() % 4) == 0) bytesToSkip = 0;
+    if ((getSizeX() % 4) == 0) {
+      bytesToSkip = 0;
+    }
 
     if (offset + (planeSize + bytesToSkip * getSizeY()) * no >= in.length()) {
       // truncated file; imitate LAS AF and return blank planes
@@ -556,7 +558,7 @@ public class LIFReader extends FormatReader {
 
       String memBlockID = DataTools.stripString(in.readString(descrLength));
       if (blockLength > 0) {
-        memoryBlocks.add(new MemoryBlock(in.getFilePointer(), memBlockID));
+        memoryBlocks.add(new MemoryBlock(in.getFilePointer(), memBlockID, blockLength));
       }
 
       in.seek(in.getFilePointer() + blockLength);
@@ -2151,6 +2153,21 @@ public class LIFReader extends FormatReader {
         }
         tilesAttachmentFound = true;
       }
+      else if ("HardwareSetting".equals(attachmentName)) {
+        NodeList channelList = getNodes(attachment, "LDM_Block_Sequential_List");
+        if (channelList != null && channelList.getLength() > 0) {
+          NodeList widefieldChannels = getNodes((Element) channelList.item(0), "WideFieldChannelInfo");
+          if (widefieldChannels != null && widefieldChannels.getLength() > 0) {
+            if (channelNames[image] == null) {
+              channelNames[image] = new String[widefieldChannels.getLength()];
+            }
+            for (int wfChannel=0; wfChannel<widefieldChannels.getLength(); wfChannel++) {
+              Element channel = (Element) widefieldChannels.item(wfChannel);
+              channelNames[image][wfChannel] = channel.getAttribute("UserDefName");
+            }
+          }
+        }
+      }
     }
 
     if (!tilesAttachmentFound) {
@@ -2630,11 +2647,13 @@ public class LIFReader extends FormatReader {
 
   class MemoryBlock {
     public long fileOffset;
+    public long blockLength;
     public String id;
 
-    public MemoryBlock(long offset, String blockID) {
+    public MemoryBlock(long offset, String blockID, long length) {
       id = blockID;
       fileOffset = offset;
+      blockLength = length;
     }
 
     @Override
