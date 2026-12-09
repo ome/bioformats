@@ -38,8 +38,11 @@ import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.assertNull;
 
 import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.nio.file.Files;
 
+import loci.formats.IFormatReader;
 import loci.formats.Memoizer;
 import loci.formats.in.FakeReader;
 
@@ -150,6 +153,88 @@ public class MemoizerTest {
     Memoizer memoizer = new Memoizer(reader, 0);
     checkMemoFile(memoizer.getMemoFile(id));
     checkMemo(memoizer, id);
+  }
+
+  @Test
+  public void testFailedMemoRename() throws Exception {
+    File destination = new File(idDir, ".memo-directory");
+    assertTrue(destination.mkdir());
+    File existing = new File(destination, "existing");
+    assertTrue(existing.createNewFile());
+
+    Memoizer memoizer = new Memoizer(reader, 0) {
+      @Override
+      public File getMemoFile(String id) {
+        return destination;
+      }
+
+      @Override
+      public IFormatReader loadMemo() {
+        return null;
+      }
+    };
+    try {
+      memoizer.setId(id);
+      assertFalse(memoizer.isSavedToMemo());
+      assertTrue(existing.isFile());
+      assertEquals(idDir.list().length, 2);
+    } finally {
+      memoizer.close();
+    }
+  }
+
+  @Test
+  public void testFailedMemoReplacementKeepsPreviousMemo() throws Exception {
+    class FailingDeser extends Memoizer.KryoDeser {
+      private File source;
+      private boolean fail;
+
+      @Override
+      public void saveStart(File file) throws FileNotFoundException {
+        super.saveStart(file);
+        source = file;
+      }
+
+      @Override
+      public void saveStop() {
+        super.saveStop();
+        if (fail && source.exists()) {
+          try {
+            Files.delete(source.toPath());
+          } catch (IOException error) {
+            throw new AssertionError(error);
+          }
+        }
+      }
+    }
+    FailingDeser serializer = new FailingDeser();
+    Memoizer memoizer = new Memoizer(reader, 0) {
+      @Override
+      protected Deser getDeser() {
+        return serializer;
+      }
+
+      @Override
+      public IFormatReader loadMemo() {
+        // Force a save even after the first memo was installed successfully.
+        return null;
+      }
+    };
+    try {
+      memoizer.setId(id);
+      assertTrue(memoizer.isSavedToMemo());
+      byte[] initialMemo = Files.readAllBytes(memoizer.getMemoFile().toPath());
+      serializer.fail = true;
+      assertFalse(memoizer.saveMemo());
+      memoizer.close();
+      memoizer.setId(id);
+      assertFalse(memoizer.isSavedToMemo());
+      byte[] retainedMemo = Files.readAllBytes(memoizer.getMemoFile().toPath());
+      assertEquals(retainedMemo, initialMemo);
+      assertEquals(idDir.list().length, 2);
+    } finally {
+      memoizer.close();
+    }
   }
 
   @Test

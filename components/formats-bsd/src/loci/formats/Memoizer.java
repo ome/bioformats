@@ -38,6 +38,8 @@ import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.lang.ArrayIndexOutOfBoundsException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 
 import loci.common.Constants;
 import loci.common.Location;
@@ -382,8 +384,6 @@ public class Memoizer extends ReaderWrapper {
   private Location realFile;
 
   private File memoFile;
-
-  private File tempFile;
 
   private boolean skipLoad = false;
 
@@ -979,6 +979,9 @@ public class Memoizer extends ReaderWrapper {
 
   /**
    * Save a reader including all reader wrappers inside a memo file.
+   *
+   * @return true if the memo was installed atomically. If the filesystem
+   *         cannot perform the move, an existing memo is kept.
    */
   public boolean saveMemo() {
 
@@ -989,7 +992,7 @@ public class Memoizer extends ReaderWrapper {
 
     final Deser ser = getDeser();
     final StopWatch sw = stopWatch();
-    boolean rv = true;
+    File tempFile = null;
     try {
       // Create temporary location for output
       // Note: can't rename tempfile until resources are closed.
@@ -1005,11 +1008,18 @@ public class Memoizer extends ReaderWrapper {
       ser.saveStop();
       LOGGER.debug("saved to temp file: {}", tempFile);
 
+      // Install only after closing the writer. An atomic move also leaves
+      // an existing memo in place if installation fails.
+      Files.move(tempFile.toPath(), memoFile.toPath(),
+        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+      LOGGER.debug("saved memo file: {}", memoFile);
+      return true;
+
     } catch (Throwable t) {
 
       // Any exception should be ignored, and false returned.
       LOGGER.warn(String.format("failed to save memo file: %s", memoFile), t);
-      rv = false;
+      return false;
 
     } finally {
 
@@ -1021,22 +1031,8 @@ public class Memoizer extends ReaderWrapper {
         LOGGER.error("output close failed", t);
       }
 
-      // Rename temporary file if successful.
-      // Any failures will have to be ignored.
-      // Note: renaming the tempfile with open
-      // resources can lead to segfaults
-      if (rv) {
-        if (!tempFile.renameTo(memoFile)) {
-          LOGGER.error("temp file rename returned false: {}", tempFile);
-        } else {
-          LOGGER.debug("saved memo file: {} ({} bytes)",
-            memoFile, memoFile.length());
-        }
-      }
-
       deleteQuietly(tempFile);
     }
-    return rv;
   }
 
   /**
