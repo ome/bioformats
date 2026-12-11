@@ -50,6 +50,7 @@ import loci.formats.codec.JPEG2000CodecOptions;
 import loci.formats.meta.MetadataStore;
 import loci.formats.tiff.IFD;
 import loci.formats.tiff.IFDList;
+import loci.formats.tiff.OnDemandLongArray;
 import loci.formats.tiff.PhotoInterp;
 import loci.formats.tiff.TiffCompression;
 import loci.formats.tiff.TiffParser;
@@ -731,11 +732,13 @@ public class MinimalTiffReader extends SubResolutionFormatReader {
   }
 
   protected long getCompressedByteCount(IFD ifd, int x, int y) throws FormatException, IOException {
-    long[] byteCounts = ifd.getStripByteCounts();
+    tiffParser.fillInIFD(ifd);
+
     int tileIndex = getTileIndex(ifd, x, y);
+    long byteCount = getTileByteCount(ifd, tileIndex);
     byte[] jpegTable = (byte[]) ifd.getIFDValue(IFD.JPEG_TABLES);
     int jpegTableBytes = jpegTable == null ? 0 : jpegTable.length - 2;
-    long expectedBytes = byteCounts[tileIndex];
+    long expectedBytes = byteCount;
     if (expectedBytes > 0) {
       expectedBytes += jpegTableBytes;
     }
@@ -745,11 +748,34 @@ public class MinimalTiffReader extends SubResolutionFormatReader {
     return expectedBytes;
   }
 
+  protected long getTileOffset(IFD ifd, int tileIndex) throws FormatException, IOException {
+    OnDemandLongArray offsets = ifd.getOnDemandStripOffsets();
+    if (offsets == null) {
+      return ifd.getStripOffsets()[tileIndex];
+    }
+    return offsets.get(tileIndex);
+  }
+
+  protected long getTileByteCount(IFD ifd, int tileIndex) throws FormatException, IOException {
+    OnDemandLongArray byteCounts = ifd.getOnDemandStripByteCounts();
+    if (byteCounts == null) {
+      return ifd.getStripByteCounts()[tileIndex];
+    }
+    return byteCounts.get(tileIndex);
+  }
+
   protected byte[] copyTile(IFD ifd, byte[] buf, int x, int y) throws FormatException, IOException {
-    long[] offsets = ifd.getStripOffsets();
-    long[] byteCounts = ifd.getStripByteCounts();
+    tiffParser.fillInIFD(ifd);
 
     int tileIndex = getTileIndex(ifd, x, y);
+
+    // don't read offsets and byte counts as a long[]
+    // while it will work, it has a substantial performance impact
+    // if an OnDemandLongArray is stored
+    // resolving the OnDemandLongArray into memory would be faster,
+    // but then can have a substantial impact on memory usage
+    long tileOffset = getTileOffset(ifd, tileIndex);
+    long tileByteCount = getTileByteCount(ifd, tileIndex);
 
     byte[] jpegTable = (byte[]) ifd.getIFDValue(IFD.JPEG_TABLES);
     int jpegTableBytes = jpegTable == null ? 0 : jpegTable.length - 2;
@@ -766,12 +792,12 @@ public class MinimalTiffReader extends SubResolutionFormatReader {
     if (jpegTable != null && expectedBytes > 0) {
       System.arraycopy(jpegTable, 0, buf, 0, jpegTable.length - 2);
       // skip over the duplicate SOI marker
-      tiffParser.getStream().seek(offsets[tileIndex] + 2);
-      tiffParser.getStream().readFully(buf, jpegTable.length - 2, (int) byteCounts[tileIndex]);
+      tiffParser.getStream().seek(tileOffset + 2);
+      tiffParser.getStream().readFully(buf, jpegTable.length - 2, (int) tileByteCount);
     }
-    else if (byteCounts[tileIndex] > 0) {
-      tiffParser.getStream().seek(offsets[tileIndex]);
-      tiffParser.getStream().readFully(buf, 0, (int) byteCounts[tileIndex]);
+    else if (tileByteCount > 0) {
+      tiffParser.getStream().seek(tileOffset);
+      tiffParser.getStream().readFully(buf, 0, (int) tileByteCount);
     }
     return buf;
   }

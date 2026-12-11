@@ -831,6 +831,16 @@ public class IFD extends HashMap<Integer, Object> {
     return null;
   }
 
+  public OnDemandLongArray getOnDemandStripByteCounts() throws FormatException
+  {
+    int tag = isTiled() ? TILE_BYTE_COUNTS : STRIP_BYTE_COUNTS;
+    Object byteCounts = getIFDValue(tag);
+    if (byteCounts instanceof OnDemandLongArray) {
+      return (OnDemandLongArray) byteCounts;
+    }
+    return null;
+  }
+
   /**
    * Retrieves strip byte counts for the image (TIFF tag StripByteCounts) from
    * this IFD.
