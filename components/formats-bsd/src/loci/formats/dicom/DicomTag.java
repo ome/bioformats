@@ -531,7 +531,7 @@ public class DicomTag implements Comparable<DicomTag> {
     }
     String v = value.toString().trim();
     try {
-      return new Double(v);
+      return Double.parseDouble(v);
     }
     catch (NumberFormatException e) {
       return DataTools.parseDouble(v);
